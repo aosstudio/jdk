@@ -2,6 +2,11 @@ name: Build
 
 on:
   workflow_dispatch:
+    inputs:
+      build_revision:
+        description: AOSStudio build revision for a versioned release. Leave empty for Nightly.
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -9,10 +14,20 @@ permissions:
 jobs:
   linux-x86_64:
     runs-on: ubuntu-26.04
+    outputs:
+      asset: ${{ steps.build.outputs.asset }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Validate release revision
+        if: inputs.build_revision != ''
+        env:
+          BUILD_REVISION: ${{ inputs.build_revision }}
+        run: |
+          [[ "$GITHUB_REF" == 'refs/heads/main' ]]
+          [[ "$BUILD_REVISION" =~ ^[1-9][0-9]*$ ]]
 
       - name: Install host dependencies
         run: |
@@ -20,13 +35,20 @@ jobs:
           xargs --arg-file=ci/ubuntu-26.04-packages.txt sudo apt-get install --yes --no-install-recommends
 
       - name: Build OpenJDK
-        run: make build
+        id: build
+        shell: bash
+        run: |
+          make build
+          shopt -s nullglob
+          assets=(out/dist/aosstudio-jdk-*-x86_64-linux-gnu.tar.gz)
+          [[ "${#assets[@]}" -eq 1 && -s "${assets[0]}" ]]
+          printf 'asset=%s\n' "${assets[0]##*/}" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: jdk-linux-x86_64
-          path: out/dist/aosstudio-jdk-*-linux-x86_64.tar.gz
-          compression-level: 0
+          name: ${{ steps.build.outputs.asset }}
+          path: out/dist/${{ steps.build.outputs.asset }}
+          archive: false
           if-no-files-found: error
           overwrite: true
 
@@ -40,44 +62,71 @@ jobs:
     permissions:
       contents: write
     concurrency:
-      group: nightly-release
+      group: jdk-release
     steps:
       - name: Download build artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: jdk-linux-x86_64
+          name: ${{ needs.linux-x86_64.outputs.asset }}
           path: out/dist
 
-      - name: Publish nightly release
+      - name: Read release metadata
+        id: metadata
+        shell: bash
+        env:
+          ASSET_NAME: ${{ needs.linux-x86_64.outputs.asset }}
+        run: |
+          asset="out/dist/$ASSET_NAME"
+          test -s "$asset"
+          build_info=$(tar -xzOf "$asset" ./aosstudio-build-info.txt)
+          source_url=$(sed -n 's/^OpenJDK source: //p' <<< "$build_info")
+          version=$(sed -n 's/^OpenJDK tag: jdk-//p' <<< "$build_info")
+          [[ "$source_url" =~ ^https://codeload\.github\.com/openjdk/jdk21u/tar\.gz/[0-9a-f]{40}$ ]]
+          [[ "$version" =~ ^[0-9]+(\.[0-9]+)*\+[0-9]+$ ]]
+          printf 'asset=%s\nversion=%s\nnotes=[Corresponding OpenJDK source](%s)\n' \
+            "$asset" "$version" "$source_url" >> "$GITHUB_OUTPUT"
+
+      - name: Publish versioned release
+        if: inputs.build_revision != ''
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          ASSET: ${{ steps.metadata.outputs.asset }}
+          VERSION: ${{ steps.metadata.outputs.version }}
+          NOTES: ${{ steps.metadata.outputs.notes }}
+          BUILD_REVISION: ${{ inputs.build_revision }}
         run: |
-          shopt -s nullglob
-          assets=(out/dist/aosstudio-jdk-*-linux-x86_64.tar.gz)
-          test "${#assets[@]}" -eq 1
-          test -s "${assets[0]}"
-          source_url=$(tar -xzOf "${assets[0]}" ./aosstudio-build-info.txt | sed -n 's/^OpenJDK source: //p')
-          [[ "$source_url" =~ ^https://codeload\.github\.com/openjdk/jdk21u/tar\.gz/[0-9a-f]{40}$ ]]
-          notes="[Corresponding OpenJDK source]($source_url)"
-
-          tag=latest
-          ref=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" \
-            --jq '.[] | select(.ref == "refs/tags/latest") | .ref')
-          if [[ -n "$ref" ]]; then
-            gh api --silent --method PATCH "repos/$GH_REPO/git/refs/tags/$tag" \
-              -f "sha=$GITHUB_SHA" -F force=true
-          else
-            gh api --silent --method POST "repos/$GH_REPO/git/refs" \
-              -f "ref=refs/tags/$tag" -f "sha=$GITHUB_SHA"
+          tag="v$VERSION-$BUILD_REVISION"
+          release=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
+            --jq ".[] | select(.tag_name == \"$tag\")")
+          if [[ -z "$release" ]]; then
+            existing_sha=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" \
+              --jq ".[] | select(.ref == \"refs/tags/$tag\") | .object.sha")
+            [[ -z "$existing_sha" || "$existing_sha" == "$GITHUB_SHA" ]]
+            gh release create "$tag" "$ASSET" --target "$GITHUB_SHA" --title "$tag" --notes "$NOTES"
+            exit
           fi
 
-          if gh release view "$tag" > /dev/null 2>&1; then
-            gh release upload "$tag" "${assets[@]}" --clobber
-            gh release edit "$tag" --draft=false --prerelease --latest=false \
-              --title 'Nightly build' --notes "$notes"
+          jq --exit-status '(.draft or .prerelease) | not' <<< "$release" > /dev/null
+          jq --raw-output '.body' <<< "$release" | grep -Fx "$NOTES" > /dev/null
+          existing_digest=$(jq --raw-output --arg asset "${ASSET##*/}" \
+            '.assets[] | select(.name == $asset) | .digest // "unavailable"' <<< "$release")
+          if [[ -z "$existing_digest" ]]; then
+            gh release upload "$tag" "$ASSET"
           else
-            gh release create "$tag" "${assets[@]}" --verify-tag --prerelease --latest=false \
-              --title 'Nightly build' --notes "$notes"
+            digest=$(sha256sum < "$ASSET")
+            if [[ "$existing_digest" != "sha256:${digest%% *}" ]]; then
+              printf 'The published asset differs from this build. Use a new build revision.\n' >&2
+              exit 1
+            fi
           fi
+
+      - name: Publish nightly release
+        if: inputs.build_revision == ''
+        uses: aosstudio/build-common/actions/publish-nightly@3e015d16c94893a473fddad3608c92bd9587e8c9
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          assets: ${{ steps.metadata.outputs.asset }}
+          notes: ${{ steps.metadata.outputs.notes }}
