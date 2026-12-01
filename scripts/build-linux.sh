@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 export LC_ALL=C.UTF-8
+export TZ=UTC
+umask 022
 
 if [[ $(uname -s) != Linux || $(uname -m) != x86_64 ]] || ! glibc=$(getconf GNU_LIBC_VERSION); then
     printf '%s\n' 'This build requires a Linux x86-64 host with glibc.' >&2
@@ -47,8 +49,10 @@ version_build=${OPENJDK_TAG##*+}
         --with-boot-jdk="$boot_jdk" \
         --with-target-bits=64 \
         --enable-headless-only \
+        --disable-javac-server \
         --disable-warnings-as-errors \
         --with-native-debug-symbols=none \
+        --with-source-date="$OPENJDK_SOURCE_EPOCH" \
         --with-version-build="$version_build" \
         --without-version-pre \
         --without-version-opt \
@@ -64,6 +68,8 @@ jdk_image="$build_dir/images/jdk"
     "$boot_jdk/bin/java" -version 2>&1
 } > "$jdk_image/aosstudio-build-info.txt"
 
-tar --create --gzip --file "$work/$JDK_ASSET.tar.gz" --directory "$jdk_image" .
+tar --create --format=gnu --sort=name --mtime="@$OPENJDK_SOURCE_EPOCH" \
+    --numeric-owner --owner=0 --group=0 --directory "$jdk_image" . |
+    gzip -n > "$work/$JDK_ASSET.tar.gz"
 mkdir -p "$out/dist"
 mv -f "$work/$JDK_ASSET.tar.gz" "$out/dist/"

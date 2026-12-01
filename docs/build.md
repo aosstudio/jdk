@@ -1,6 +1,8 @@
 # Build and use AOSStudio JDK
 
-The first build targets Ubuntu 26.04 on Linux x86-64 with glibc. Use a checkout on disk with a path containing no spaces. The [source lock](../locks/openjdk.mk) records the OpenJDK release tag, its commit and the SHA-256 of the downloaded source archive.
+The first build targets Ubuntu 26.04 on Linux x86-64 with glibc. Use a checkout on disk with a path containing no spaces. The [source lock](../locks/openjdk.mk) records the OpenJDK release tag, commit, source timestamp and source archive SHA-256.
+
+`OPENJDK_SOURCE_EPOCH` is the pinned OpenJDK commit's committer timestamp in Unix seconds. When updating `OPENJDK_COMMIT`, obtain the new value with `git show --no-patch --format=%ct <commit>` in an OpenJDK Git checkout and update both lock entries together. The build passes the same value to OpenJDK's `--with-source-date` option and to tar's `--mtime` option so repeated builds use the same timestamps.
 
 ## Local build
 
@@ -19,7 +21,7 @@ The build uses Ubuntu's `openjdk-21-jdk-headless` package as its Boot JDK. Set `
 
 ## Artifacts
 
-The build writes `aosstudio-jdk-21.0.13.1-2-linux-x86_64.tar.gz` to `out/dist/`. Extract it into a directory and set `JAVA_HOME` to the extracted root. Add `$JAVA_HOME/bin` to `PATH` to use the tools from a shell.
+The build writes `aosstudio-jdk-21.0.13.1-2-x86_64-linux-gnu.tar.gz` to `out/dist/`. Extract it into a directory and set `JAVA_HOME` to the extracted root. Add `$JAVA_HOME/bin` to `PATH` to use the tools from a shell.
 
 The package retains the upstream notices and records the exact OpenJDK source URL and checksum in `aosstudio-build-info.txt`. The release page links to that corresponding source archive. OpenJDK is distributed under GPL version 2 with the Classpath Exception where marked. [OpenJDK license](https://github.com/openjdk/jdk21u/blob/7a7090bd432d6e8b4e6106593957513a84e7add4/LICENSE)
 
