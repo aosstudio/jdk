@@ -2,6 +2,7 @@ autoconf
 build-essential
 ca-certificates
 curl
+file
 libasound2-dev
 libcups2-dev
 libfontconfig-dev
