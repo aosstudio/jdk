@@ -2,6 +2,7 @@
 set -euo pipefail
 export LC_ALL=C.UTF-8
 
+baseline_check=$1
 out=$(realpath out)
 exec 9>"$out/build.lock"
 flock --shared 9
@@ -17,12 +18,19 @@ bin="$JAVA_HOME/bin"
 elf=$(readelf --file-header "$bin/java")
 grep -Eq 'Class:[[:space:]]+ELF64' <<< "$elf"
 grep -Eq 'Machine:.*X86-64' <<< "$elf"
+
+bash "$baseline_check" "$JAVA_HOME"
 version=${OPENJDK_TAG#jdk-}
 [[ $("$bin/javac" -version) == "javac ${version%+*}" ]]
 test -s "$JAVA_HOME/lib/src.zip"
 test -s "$JAVA_HOME/jmods/java.base.jmod"
 test -s "$JAVA_HOME/legal/java.base/LICENSE"
 test ! -e "$JAVA_HOME/lib/libawt_xawt.so"
+
+for module in "$JAVA_HOME"/jmods/*.jmod; do
+    "$bin/jmod" extract --dir "$work/jmods/${module##*/}" "$module"
+done
+bash "$baseline_check" "$work/jmods"
 
 "$bin/keytool" -list -cacerts -storepass changeit > "$work/cacerts.txt"
 grep -q 'trustedCertEntry' "$work/cacerts.txt"

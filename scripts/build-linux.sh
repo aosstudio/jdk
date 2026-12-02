@@ -84,6 +84,8 @@ version_build=${OPENJDK_TAG##*+}
         --disable-javac-server \
         --disable-warnings-as-errors \
         --with-native-debug-symbols=none \
+        --with-extra-cflags=-march=x86-64 \
+        --with-extra-cxxflags=-march=x86-64 \
         --with-source-date="$OPENJDK_SOURCE_EPOCH" \
         --with-version-build="$version_build" \
         --without-version-pre \
