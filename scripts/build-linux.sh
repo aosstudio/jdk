@@ -9,10 +9,10 @@ if [[ $(uname -s) != Linux || $(uname -m) != x86_64 ]] || ! glibc=$(getconf GNU_
     exit 1
 fi
 
-boot_jdk=$(realpath -m "$1")
+boot_jdk=$1
 jobs=$2
-if [[ ! -x "$boot_jdk/bin/javac" || ! $jobs =~ ^[1-9][0-9]*$ ]]; then
-    printf '%s\n' 'Set BOOT_JDK to an OpenJDK 21 installation and BUILD_JOBS to a positive integer.' >&2
+if [[ ! $jobs =~ ^[1-9][0-9]*$ ]]; then
+    printf '%s\n' 'Set BUILD_JOBS to a positive integer.' >&2
     exit 1
 fi
 
@@ -27,9 +27,41 @@ build_dir="$out/build-$JDK_ASSET-$OPENJDK_SHA256"
 work=$(mktemp -d "$out/work.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 
+download() {
+    curl --disable --fail --silent --show-error --location --retry 3 \
+        --proto '=https' --proto-redir '=https' --connect-timeout 30 --max-time 600 "$@"
+}
+
+if [[ -z "$boot_jdk" ]]; then
+    if [[ ! $BOOT_JDK_VERSION =~ ^21(\.[0-9]+)*-[0-9]+$ ]]; then
+        printf '%s\n' 'Set BOOT_JDK_VERSION to an AOSStudio JDK 21 archive version.' >&2
+        exit 1
+    fi
+    nightly=https://github.com/aosstudio/jdk/releases/download/latest
+    boot_archive="$work/boot-jdk.tar.gz"
+    boot_asset="aosstudio-jdk-$BOOT_JDK_VERSION-x86_64-linux-gnu.tar.gz"
+    download --output "$boot_archive" "$nightly/$boot_asset"
+    boot_sha256=$(sha256sum < "$boot_archive")
+    boot_sha256=${boot_sha256%% *}
+    boot_jdk="$out/boot-jdk-$boot_sha256"
+    printf 'Boot JDK Nightly asset: %s (SHA-256 %s)\n' "$boot_asset" "$boot_sha256"
+    if [[ ! -d "$boot_jdk" ]]; then
+        mkdir "$work/boot-jdk"
+        tar --extract --gzip --file "$boot_archive" --directory "$work/boot-jdk"
+        [[ -x "$work/boot-jdk/bin/java" && -x "$work/boot-jdk/bin/javac" ]]
+        mv -T "$work/boot-jdk" "$boot_jdk"
+    fi
+    rm "$boot_archive"
+else
+    boot_jdk=$(realpath -m "$boot_jdk")
+fi
+if [[ ! -x "$boot_jdk/bin/java" || ! -x "$boot_jdk/bin/javac" ]]; then
+    printf '%s\n' 'Set BOOT_JDK to an OpenJDK 21 installation.' >&2
+    exit 1
+fi
+
 if [[ ! -f "$cached_source" ]]; then
-    curl --fail --silent --show-error --location --retry 3 --proto '=https' --proto-redir '=https' \
-        --connect-timeout 30 --max-time 600 --output "$work/source.tar.gz" "$OPENJDK_SOURCE_URL"
+    download --output "$work/source.tar.gz" "$OPENJDK_SOURCE_URL"
     printf '%s  %s\n' "$OPENJDK_SHA256" "$work/source.tar.gz" | sha256sum --check
     mv "$work/source.tar.gz" "$cached_source"
 fi

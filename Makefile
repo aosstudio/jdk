@@ -1,14 +1,15 @@
 include locks/openjdk.mk
 
-BOOT_JDK ?= /usr/lib/jvm/java-21-openjdk-amd64
+BOOT_JDK ?=
 BUILD_JOBS ?= 4
 
 JDK_VERSION := $(subst +,-,$(patsubst jdk-%,%,$(OPENJDK_TAG)))
+BOOT_JDK_VERSION ?= $(JDK_VERSION)
 JDK_ASSET := aosstudio-jdk-$(JDK_VERSION)-x86_64-linux-gnu
 SOURCE_ARCHIVE := aosstudio-jdk-$(JDK_VERSION)-sources.tar.gz
 
 export OPENJDK_TAG OPENJDK_COMMIT OPENJDK_SOURCE_EPOCH OPENJDK_SOURCE_URL OPENJDK_SHA256
-export JDK_ASSET SOURCE_ARCHIVE
+export BOOT_JDK_VERSION JDK_ASSET SOURCE_ARCHIVE
 
 .PHONY: check build verify
 
