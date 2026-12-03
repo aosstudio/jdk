@@ -4,8 +4,24 @@ export LC_ALL=C.UTF-8
 export TZ=UTC
 umask 022
 
-if [[ $(uname -s) != Linux || $(uname -m) != x86_64 ]] || ! glibc=$(getconf GNU_LIBC_VERSION); then
-    printf '%s\n' 'This build requires a Linux x86-64 host with glibc.' >&2
+if [[ $(uname -s) != Linux || $(uname -m) != x86_64 ]]; then
+    printf '%s\n' 'This build requires a Linux x86-64 host.' >&2
+    exit 1
+fi
+
+native_flags=-march=x86-64
+if [[ $JDK_LIBC == musl ]]; then
+    if [[ $(gcc -dumpmachine) != *-linux-musl || ! -x /lib/ld-musl-x86_64.so.1 ]]; then
+        printf '%s\n' 'The musl build requires a native musl host and compiler.' >&2
+        exit 1
+    fi
+    # Align the large-file API declarations with Alpine's OpenJDK build.
+    native_flags+=' -D_LARGEFILE64_SOURCE'
+    musl_version=$({ /lib/ld-musl-x86_64.so.1 2>&1 || true; } | awk '/^Version / {print $2}')
+    test -n "$musl_version"
+    host_libc="musl $musl_version"
+elif ! host_libc=$(getconf GNU_LIBC_VERSION); then
+    printf '%s\n' 'The GNU build requires a glibc host.' >&2
     exit 1
 fi
 
@@ -39,7 +55,7 @@ if [[ -z "$boot_jdk" ]]; then
     fi
     nightly=https://github.com/aosstudio/jdk/releases/download/latest
     boot_archive="$work/boot-jdk.tar.gz"
-    boot_asset="aosstudio-jdk-$BOOT_JDK_VERSION-x86_64-linux-gnu.tar.gz"
+    boot_asset="aosstudio-jdk-$BOOT_JDK_VERSION-$HOST_TRIPLET.tar.gz"
     download --output "$boot_archive" "$nightly/$boot_asset"
     boot_sha256=$(sha256sum < "$boot_archive")
     boot_sha256=${boot_sha256%% *}
@@ -84,8 +100,8 @@ version_build=${OPENJDK_TAG##*+}
         --disable-javac-server \
         --disable-warnings-as-errors \
         --with-native-debug-symbols=none \
-        --with-extra-cflags=-march=x86-64 \
-        --with-extra-cxxflags=-march=x86-64 \
+        --with-extra-cflags="$native_flags" \
+        --with-extra-cxxflags="$native_flags" \
         --with-source-date="$OPENJDK_SOURCE_EPOCH" \
         --with-version-build="$version_build" \
         --without-version-pre \
@@ -98,7 +114,7 @@ jdk_image="$build_dir/images/jdk"
 {
     printf 'OpenJDK tag: %s\nOpenJDK commit: %s\n' "$OPENJDK_TAG" "$OPENJDK_COMMIT"
     printf 'OpenJDK source: %s\nOpenJDK source SHA-256: %s\n' "$OPENJDK_SOURCE_URL" "$OPENJDK_SHA256"
-    printf 'Host libc: %s\n' "$glibc"
+    printf 'Host libc: %s\n' "$host_libc"
     "$boot_jdk/bin/java" -version 2>&1
 } > "$jdk_image/aosstudio-build-info.txt"
 
