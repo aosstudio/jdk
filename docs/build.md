@@ -15,14 +15,14 @@ make build
 make verify
 ```
 
-The build downloads the Linux x86-64 Boot JDK directly from the AOSStudio Nightly release. `BOOT_JDK_VERSION` selects the archive version and defaults to the locked OpenJDK version. The extracted JDK is cached under `out/` by the downloaded archive's SHA-256. Set `BOOT_JDK` to the path of an existing OpenJDK 21 installation to use it directly, for example `make build BOOT_JDK=/usr/lib/jvm/java-21-openjdk-amd64`.
+The build downloads the Boot JDK for the selected host triplet directly from the AOSStudio Nightly release. `BOOT_JDK_VERSION` selects the archive version and defaults to the locked OpenJDK version. The extracted JDK is cached under `out/` by the downloaded archive's SHA-256. Set `BOOT_JDK` to the path of a compatible OpenJDK 21 installation to use it directly, for example `make build BOOT_JDK=/usr/lib/jvm/java-21-openjdk-amd64`.
 
-For musl, start from the Alpine image pinned in the Build workflow. Install the host packages as root in the container and use Alpine's OpenJDK 21 package as the Boot JDK. [Pinned image](../.github/workflows/build.yml)
+For musl, start from the Alpine image pinned in the Build workflow and install the host packages as root in the container. The build uses the musl Nightly as its Boot JDK. [Pinned image](../.github/workflows/build.yml)
 
 ```sh
 xargs apk add --no-cache < ci/alpine-3.24-packages.txt
 make check-host JDK_LIBC=musl
-make build JDK_LIBC=musl BOOT_JDK=/usr/lib/jvm/java-21-openjdk
+make build JDK_LIBC=musl
 make verify JDK_LIBC=musl
 ```
 

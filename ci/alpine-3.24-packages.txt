@@ -19,7 +19,6 @@ libxrender-dev
 libxt-dev
 libxtst-dev
 linux-headers
-openjdk21-jdk
 pkgconf
 tar
 unzip

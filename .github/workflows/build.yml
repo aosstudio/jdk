@@ -56,8 +56,7 @@ jobs:
             },
             "x86_64-linux-musl": {
               "libc": "musl",
-              "image": "docker.io/library/alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf",
-              "boot_jdk": "/usr/lib/jvm/java-21-openjdk"
+              "image": "docker.io/library/alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf"
             }
           }
           JSON
@@ -107,8 +106,6 @@ jobs:
 
       - name: Build OpenJDK
         id: build
-        env:
-          BOOT_JDK: ${{ matrix.boot_jdk }}
         run: |
           make build
           asset=$(make --no-print-directory package-name)
