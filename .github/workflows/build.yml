@@ -15,6 +15,14 @@ on:
         description: Linux x86-64 with musl
         type: boolean
         default: false
+      aarch64-linux-gnu:
+        description: Linux ARM64 with glibc
+        type: boolean
+        default: false
+      aarch64-linux-musl:
+        description: Linux ARM64 with musl
+        type: boolean
+        default: false
       build_revision:
         description: AOSStudio build revision for a versioned release. Leave empty for Nightly.
         type: string
@@ -51,12 +59,28 @@ jobs:
           ' <<'JSON'
           {
             "x86_64-linux-gnu": {
+              "runner": "ubuntu-26.04",
+              "arch": "x86_64",
               "libc": "gnu",
               "image": "docker.io/library/debian:trixie-slim@sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d"
             },
             "x86_64-linux-musl": {
+              "runner": "ubuntu-26.04",
+              "arch": "x86_64",
               "libc": "musl",
               "image": "docker.io/library/alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf"
+            },
+            "aarch64-linux-gnu": {
+              "runner": "ubuntu-26.04-arm",
+              "arch": "aarch64",
+              "libc": "gnu",
+              "image": "docker.io/library/debian:trixie-20261123-slim@sha256:65d15c0ac2dd6639a130a05ffaf36b9d60697ef8d07125d79aecaaa9871bc97b"
+            },
+            "aarch64-linux-musl": {
+              "runner": "ubuntu-26.04-arm",
+              "arch": "aarch64",
+              "libc": "musl",
+              "image": "docker.io/library/alpine:3.24.4@sha256:1829893486be257df5049ab3b7fc95afbd0fc09d89803cbc580bda1ba5386b29"
             }
           }
           JSON
@@ -70,13 +94,17 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.targets) }}
-    runs-on: ubuntu-26.04
-    container: ${{ matrix.image }}
+    runs-on: ${{ matrix.runner }}
+    # The ARM64 runner only bundles glibc Node.js. Run actions on the host for Alpine ARM64.
+    # https://github.com/actions/runner/issues/801
+    container: ${{ matrix.target != 'aarch64-linux-musl' && matrix.image || '' }}
     defaults:
       run:
         shell: bash
     env:
+      JDK_ARCH: ${{ matrix.arch }}
       JDK_LIBC: ${{ matrix.libc }}
+      ALPINE_ARM64: ${{ matrix.target == 'aarch64-linux-musl' }}
     steps:
       - name: Install Debian checkout dependencies
         if: matrix.libc == 'gnu'
@@ -85,7 +113,7 @@ jobs:
           apt-get install --yes --no-install-recommends ca-certificates git
 
       - name: Install Alpine checkout dependencies
-        if: matrix.libc == 'musl'
+        if: matrix.target == 'x86_64-linux-musl'
         shell: sh
         run: apk add --no-cache bash ca-certificates git libstdc++
 
@@ -98,17 +126,37 @@ jobs:
         run: xargs --arg-file=ci/debian-13-packages.txt apt-get install --yes --no-install-recommends
 
       - name: Install Alpine host dependencies
-        if: matrix.libc == 'musl'
+        if: matrix.target == 'x86_64-linux-musl'
         run: xargs apk add --no-cache < ci/alpine-3.24-packages.txt
 
+      - name: Start Alpine ARM64 build container
+        if: matrix.target == 'aarch64-linux-musl'
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          docker run --detach --name jdk-build \
+            --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
+            --env JDK_ARCH --env JDK_LIBC \
+            "$IMAGE" tail -f /dev/null
+          docker exec jdk-build sh -ec 'xargs apk add --no-cache < ci/alpine-3.24-packages.txt'
+
       - name: Check host dependencies
-        run: make check-host
+        run: |
+          if [[ "$ALPINE_ARM64" == true ]]; then
+            docker exec jdk-build make check-host
+          else
+            make check-host
+          fi
 
       - name: Build OpenJDK
         id: build
         run: |
-          make build
-          asset=$(make --no-print-directory package-name)
+          make_cmd=(make)
+          if [[ "$ALPINE_ARM64" == true ]]; then
+            make_cmd=(docker exec jdk-build make)
+          fi
+          "${make_cmd[@]}" build
+          asset=$("${make_cmd[@]}" --no-print-directory package-name)
           test -s "out/dist/$asset"
           printf 'asset=%s\n' "$asset" >> "$GITHUB_OUTPUT"
 
@@ -121,7 +169,12 @@ jobs:
           overwrite: true
 
       - name: Verify packaged JDK
-        run: make verify
+        run: |
+          if [[ "$ALPINE_ARM64" == true ]]; then
+            docker exec jdk-build make verify
+          else
+            make verify
+          fi
 
   publish:
     needs: [plan, build]
