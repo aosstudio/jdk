@@ -183,13 +183,6 @@ jobs:
             make verify
           fi
 
-      - name: Remove Alpine ARM64 build container
-        if: always() && matrix.target == 'aarch64-linux-musl'
-        run: |
-          if docker container inspect jdk-build > /dev/null 2>&1; then
-            docker rm --force jdk-build
-          fi
-
   publish:
     needs: [plan, build]
     if: github.ref == 'refs/heads/main'
