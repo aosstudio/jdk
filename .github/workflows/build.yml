@@ -51,7 +51,6 @@ jobs:
           DISPATCH_INPUTS: ${{ toJSON(inputs) }}
         run: |
           # Use Debian for GNU because the hosted runner has amd64v3 glibc startup objects.
-          # TODO: Remove the ARM64 boot package and path entries after both ARM64 Nightlies are published.
           targets=$(jq -c --argjson inputs "$DISPATCH_INPUTS" '
             [to_entries[] | .key as $target
               | select($inputs.all or $inputs[$target] == true)
@@ -75,17 +74,13 @@ jobs:
               "runner": "ubuntu-26.04-arm",
               "arch": "aarch64",
               "libc": "gnu",
-              "image": "docker.io/library/debian:trixie-20261123-slim@sha256:65d15c0ac2dd6639a130a05ffaf36b9d60697ef8d07125d79aecaaa9871bc97b",
-              "boot_package": "openjdk-21-jdk-headless=21.0.13.1+2-1~deb13u1",
-              "boot_jdk": "/usr/lib/jvm/java-21-openjdk-arm64"
+              "image": "docker.io/library/debian:trixie-20261123-slim@sha256:65d15c0ac2dd6639a130a05ffaf36b9d60697ef8d07125d79aecaaa9871bc97b"
             },
             "aarch64-linux-musl": {
               "runner": "ubuntu-26.04-arm",
               "arch": "aarch64",
               "libc": "musl",
-              "image": "docker.io/library/alpine:3.24.4@sha256:1829893486be257df5049ab3b7fc95afbd0fc09d89803cbc580bda1ba5386b29",
-              "boot_package": "openjdk21-jdk=21.0.13.1_p2-r0",
-              "boot_jdk": "/usr/lib/jvm/java-21-openjdk"
+              "image": "docker.io/library/alpine:3.24.4@sha256:1829893486be257df5049ab3b7fc95afbd0fc09d89803cbc580bda1ba5386b29"
             }
           }
           JSON
@@ -109,8 +104,6 @@ jobs:
     env:
       JDK_ARCH: ${{ matrix.arch }}
       JDK_LIBC: ${{ matrix.libc }}
-      BOOT_JDK: ${{ matrix.boot_jdk }}
-      BOOT_PACKAGE: ${{ matrix.boot_package }}
       ALPINE_ARM64: ${{ matrix.target == 'aarch64-linux-musl' }}
     steps:
       - name: Install Debian checkout dependencies
@@ -130,7 +123,7 @@ jobs:
 
       - name: Install Debian host dependencies
         if: matrix.libc == 'gnu'
-        run: xargs --arg-file=ci/debian-13-packages.txt apt-get install --yes --no-install-recommends ${BOOT_PACKAGE:+"$BOOT_PACKAGE"}
+        run: xargs --arg-file=ci/debian-13-packages.txt apt-get install --yes --no-install-recommends
 
       - name: Install Alpine host dependencies
         if: matrix.target == 'x86_64-linux-musl'
@@ -143,9 +136,9 @@ jobs:
         run: |
           docker run --detach --name jdk-build \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
-            --env JDK_ARCH --env JDK_LIBC --env BOOT_JDK --env BOOT_PACKAGE \
+            --env JDK_ARCH --env JDK_LIBC \
             "$IMAGE" tail -f /dev/null
-          docker exec jdk-build sh -ec 'xargs apk add --no-cache ${BOOT_PACKAGE:+"$BOOT_PACKAGE"} < ci/alpine-3.24-packages.txt'
+          docker exec jdk-build sh -ec 'xargs apk add --no-cache < ci/alpine-3.24-packages.txt'
 
       - name: Check host dependencies
         run: |
