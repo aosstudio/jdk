@@ -3,6 +3,18 @@ name: Build
 on:
   workflow_dispatch:
     inputs:
+      all:
+        description: Build all supported targets
+        type: boolean
+        default: false
+      x86_64-linux-gnu:
+        description: Linux x86-64 with glibc
+        type: boolean
+        default: true
+      x86_64-linux-musl:
+        description: Linux x86-64 with musl
+        type: boolean
+        default: false
       build_revision:
         description: AOSStudio build revision for a versioned release. Leave empty for Nightly.
         type: string
@@ -12,25 +24,11 @@ permissions:
   contents: read
 
 jobs:
-  linux-x86_64:
+  plan:
     runs-on: ubuntu-26.04
-    # The hosted runner uses amd64v3 packages, including glibc startup objects.
-    container: docker.io/library/debian:trixie-slim@sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d
-    defaults:
-      run:
-        shell: bash
     outputs:
-      asset: ${{ steps.build.outputs.asset }}
+      targets: ${{ steps.select.outputs.targets }}
     steps:
-      - name: Install checkout dependencies
-        run: |
-          apt-get update
-          apt-get install --yes --no-install-recommends ca-certificates git
-
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
       - name: Validate release revision
         if: inputs.build_revision != ''
         env:
@@ -39,19 +37,80 @@ jobs:
           [[ "$GITHUB_REF" == 'refs/heads/main' ]]
           [[ "$BUILD_REVISION" =~ ^[1-9][0-9]*$ ]]
 
-      - name: Install host dependencies
+      - name: Select build targets
+        id: select
+        env:
+          DISPATCH_INPUTS: ${{ toJSON(inputs) }}
         run: |
-          xargs --arg-file=ci/debian-13-packages.txt apt-get install --yes --no-install-recommends
-          make check-host
+          # Use Debian for GNU because the hosted runner has amd64v3 glibc startup objects.
+          targets=$(jq -c --argjson inputs "$DISPATCH_INPUTS" '
+            [to_entries[] | .key as $target
+              | select($inputs.all or $inputs[$target] == true)
+              | .value + {target: $target}]
+            | if length == 0 then error("Select at least one JDK build target") else . end
+          ' <<'JSON'
+          {
+            "x86_64-linux-gnu": {
+              "libc": "gnu",
+              "image": "docker.io/library/debian:trixie-slim@sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d"
+            },
+            "x86_64-linux-musl": {
+              "libc": "musl",
+              "image": "docker.io/library/alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf"
+            }
+          }
+          JSON
+          )
+          printf 'targets=%s\n' "$targets" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build ${{ matrix.target }}
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.targets) }}
+    runs-on: ubuntu-26.04
+    container: ${{ matrix.image }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      JDK_LIBC: ${{ matrix.libc }}
+    steps:
+      - name: Install Debian checkout dependencies
+        if: matrix.libc == 'gnu'
+        run: |
+          apt-get update
+          apt-get install --yes --no-install-recommends ca-certificates git
+
+      - name: Install Alpine checkout dependencies
+        if: matrix.libc == 'musl'
+        shell: sh
+        run: apk add --no-cache bash ca-certificates git libstdc++
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Debian host dependencies
+        if: matrix.libc == 'gnu'
+        run: xargs --arg-file=ci/debian-13-packages.txt apt-get install --yes --no-install-recommends
+
+      - name: Install Alpine host dependencies
+        if: matrix.libc == 'musl'
+        run: xargs apk add --no-cache < ci/alpine-3.24-packages.txt
+
+      - name: Check host dependencies
+        run: make check-host
 
       - name: Build OpenJDK
         id: build
         run: |
           make build
-          shopt -s nullglob
-          assets=(out/dist/aosstudio-jdk-*-x86_64-linux-gnu.tar.gz)
-          [[ "${#assets[@]}" -eq 1 && -s "${assets[0]}" ]]
-          printf 'asset=%s\n' "${assets[0]##*/}" >> "$GITHUB_OUTPUT"
+          asset=$(make --no-print-directory package-name)
+          test -s "out/dist/$asset"
+          printf 'asset=%s\n' "$asset" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -65,7 +124,7 @@ jobs:
         run: make verify
 
   publish:
-    needs: linux-x86_64
+    needs: [plan, build]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     permissions:
@@ -76,24 +135,40 @@ jobs:
       - name: Download build artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ needs.linux-x86_64.outputs.asset }}
+          pattern: aosstudio-jdk-*.tar.gz
           path: out/dist
+          merge-multiple: true
 
       - name: Read release metadata
         id: metadata
         shell: bash
         env:
-          ASSET_NAME: ${{ needs.linux-x86_64.outputs.asset }}
+          TARGETS: ${{ needs.plan.outputs.targets }}
         run: |
-          asset="out/dist/$ASSET_NAME"
-          test -s "$asset"
-          build_info=$(tar -xzOf "$asset" ./aosstudio-build-info.txt)
+          targets=$(jq -r '.[].target' <<< "$TARGETS")
+          assets=()
+          shopt -s nullglob
+          while IFS= read -r target; do
+            matches=(out/dist/aosstudio-jdk-*-"$target".tar.gz)
+            if [[ ${#matches[@]} -ne 1 || ! -s "${matches[0]:-}" ]]; then
+              printf 'Expected one nonempty JDK archive for %s.\n' "$target" >&2
+              exit 1
+            fi
+            assets+=("${matches[0]}")
+          done <<< "$targets"
+
+          build_info=$(tar -xzOf "${assets[0]}" ./aosstudio-build-info.txt)
+          for asset in "${assets[@]:1}"; do
+            other_info=$(tar -xzOf "$asset" ./aosstudio-build-info.txt)
+            diff <(grep '^OpenJDK ' <<< "$build_info") <(grep '^OpenJDK ' <<< "$other_info")
+          done
           source_url=$(sed -n 's/^OpenJDK source: //p' <<< "$build_info")
           version=$(sed -n 's/^OpenJDK tag: jdk-//p' <<< "$build_info")
           [[ "$source_url" =~ ^https://codeload\.github\.com/openjdk/jdk21u/tar\.gz/[0-9a-f]{40}$ ]]
           [[ "$version" =~ ^[0-9]+(\.[0-9]+)*\+[0-9]+$ ]]
-          printf 'asset=%s\nversion=%s\nnotes=[Corresponding OpenJDK source](%s)\n' \
-            "$asset" "$version" "$source_url" >> "$GITHUB_OUTPUT"
+          printf '%s\n' 'assets<<EOF' "${assets[@]}" EOF >> "$GITHUB_OUTPUT"
+          printf 'version=%s\nnotes=[Corresponding OpenJDK source](%s)\n' \
+            "$version" "$source_url" >> "$GITHUB_OUTPUT"
 
       - name: Publish versioned release
         if: inputs.build_revision != ''
@@ -101,11 +176,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          ASSET: ${{ steps.metadata.outputs.asset }}
+          ASSETS: ${{ steps.metadata.outputs.assets }}
           VERSION: ${{ steps.metadata.outputs.version }}
           NOTES: ${{ steps.metadata.outputs.notes }}
           BUILD_REVISION: ${{ inputs.build_revision }}
         run: |
+          mapfile -t assets <<< "$ASSETS"
+          [[ -n "$ASSETS" ]]
           tag="v$VERSION-$BUILD_REVISION"
           release=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
             --jq ".[] | select(.tag_name == \"$tag\")")
@@ -113,22 +190,28 @@ jobs:
             existing_sha=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" \
               --jq ".[] | select(.ref == \"refs/tags/$tag\") | .object.sha")
             [[ -z "$existing_sha" || "$existing_sha" == "$GITHUB_SHA" ]]
-            gh release create "$tag" "$ASSET" --target "$GITHUB_SHA" --title "$tag" --notes "$NOTES"
+            gh release create "$tag" "${assets[@]}" --target "$GITHUB_SHA" --title "$tag" --notes "$NOTES"
             exit
           fi
 
           jq --exit-status '(.draft or .prerelease) | not' <<< "$release" > /dev/null
           jq --raw-output '.body' <<< "$release" | grep -Fx "$NOTES" > /dev/null
-          existing_digest=$(jq --raw-output --arg asset "${ASSET##*/}" \
-            '.assets[] | select(.name == $asset) | .digest // "unavailable"' <<< "$release")
-          if [[ -z "$existing_digest" ]]; then
-            gh release upload "$tag" "$ASSET"
-          else
-            digest=$(sha256sum < "$ASSET")
+          missing=()
+          for asset in "${assets[@]}"; do
+            existing_digest=$(jq --raw-output --arg name "${asset##*/}" \
+              '.assets[] | select(.name == $name) | .digest // "unavailable"' <<< "$release")
+            if [[ -z "$existing_digest" ]]; then
+              missing+=("$asset")
+              continue
+            fi
+            digest=$(sha256sum < "$asset")
             if [[ "$existing_digest" != "sha256:${digest%% *}" ]]; then
-              printf 'The published asset differs from this build. Use a new build revision.\n' >&2
+              printf 'Published asset %s differs from this build. Use a new build revision.\n' "${asset##*/}" >&2
               exit 1
             fi
+          done
+          if [[ ${#missing[@]} -gt 0 ]]; then
+            gh release upload "$tag" "${missing[@]}"
           fi
 
       - name: Publish nightly release
@@ -137,5 +220,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         with:
-          assets: ${{ steps.metadata.outputs.asset }}
+          assets: ${{ steps.metadata.outputs.assets }}
           notes: ${{ steps.metadata.outputs.notes }}

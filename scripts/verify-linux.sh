@@ -19,6 +19,14 @@ elf=$(readelf --file-header "$bin/java")
 grep -Eq 'Class:[[:space:]]+ELF64' <<< "$elf"
 grep -Eq 'Machine:.*X86-64' <<< "$elf"
 
+if [[ $JDK_LIBC == musl ]]; then
+    interpreter=/lib/ld-musl-x86_64.so.1
+else
+    interpreter=/lib64/ld-linux-x86-64.so.2
+fi
+program_headers=$(readelf --program-headers "$bin/java")
+grep -Fq "[Requesting program interpreter: $interpreter]" <<< "$program_headers"
+
 bash "$baseline_check" "$JAVA_HOME"
 version=${OPENJDK_TAG#jdk-}
 [[ $("$bin/javac" -version) == "javac ${version%+*}" ]]
