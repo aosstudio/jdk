@@ -4,20 +4,24 @@ export LC_ALL=C.UTF-8
 export TZ=UTC
 umask 022
 
-if [[ $(uname -s) != Linux || $(uname -m) != x86_64 ]]; then
-    printf '%s\n' 'This build requires a Linux x86-64 host.' >&2
+if [[ $(uname -s) != Linux || $(uname -m) != "$JDK_ARCH" ]]; then
+    printf 'This build requires a native Linux %s host.\n' "$JDK_ARCH" >&2
     exit 1
 fi
 
-native_flags=-march=x86-64
+case $JDK_ARCH in
+    x86_64) native_flags=-march=x86-64 ;;
+    aarch64) native_flags=-march=armv8-a ;;
+esac
 if [[ $JDK_LIBC == musl ]]; then
-    if [[ $(gcc -dumpmachine) != *-linux-musl || ! -x /lib/ld-musl-x86_64.so.1 ]]; then
+    musl_loader=/lib/ld-musl-$JDK_ARCH.so.1
+    if [[ $(gcc -dumpmachine) != "$JDK_ARCH"-*linux-musl || ! -x "$musl_loader" ]]; then
         printf '%s\n' 'The musl build requires a native musl host and compiler.' >&2
         exit 1
     fi
     # Align the large-file API declarations with Alpine's OpenJDK build.
     native_flags+=' -D_LARGEFILE64_SOURCE'
-    musl_version=$({ /lib/ld-musl-x86_64.so.1 2>&1 || true; } | awk '/^Version / {print $2}')
+    musl_version=$({ "$musl_loader" 2>&1 || true; } | awk '/^Version / {print $2}')
     test -n "$musl_version"
     host_libc="musl $musl_version"
 elif ! host_libc=$(getconf GNU_LIBC_VERSION); then

@@ -17,17 +17,19 @@ export JAVA_HOME="$work/jdk"
 bin="$JAVA_HOME/bin"
 elf=$(readelf --file-header "$bin/java")
 grep -Eq 'Class:[[:space:]]+ELF64' <<< "$elf"
-grep -Eq 'Machine:.*X86-64' <<< "$elf"
-
-if [[ $JDK_LIBC == musl ]]; then
-    interpreter=/lib/ld-musl-x86_64.so.1
-else
+if [[ $JDK_ARCH == x86_64 ]]; then
+    grep -Eq 'Machine:.*X86-64' <<< "$elf"
     interpreter=/lib64/ld-linux-x86-64.so.2
+else
+    grep -Eq 'Machine:[[:space:]]+AArch64$' <<< "$elf"
+    interpreter=/lib/ld-linux-aarch64.so.1
+fi
+if [[ $JDK_LIBC == musl ]]; then
+    interpreter=/lib/ld-musl-$JDK_ARCH.so.1
 fi
 program_headers=$(readelf --program-headers "$bin/java")
 grep -Fq "[Requesting program interpreter: $interpreter]" <<< "$program_headers"
 
-bash "$baseline_check" "$JAVA_HOME"
 version=${OPENJDK_TAG#jdk-}
 [[ $("$bin/javac" -version) == "javac ${version%+*}" ]]
 test -s "$JAVA_HOME/lib/src.zip"
@@ -35,10 +37,13 @@ test -s "$JAVA_HOME/jmods/java.base.jmod"
 test -s "$JAVA_HOME/legal/java.base/LICENSE"
 test ! -e "$JAVA_HOME/lib/libawt_xawt.so"
 
-for module in "$JAVA_HOME"/jmods/*.jmod; do
-    "$bin/jmod" extract --dir "$work/jmods/${module##*/}" "$module"
-done
-bash "$baseline_check" "$work/jmods"
+if [[ $JDK_ARCH == x86_64 ]]; then
+    bash "$baseline_check" "$JAVA_HOME"
+    for module in "$JAVA_HOME"/jmods/*.jmod; do
+        "$bin/jmod" extract --dir "$work/jmods/${module##*/}" "$module"
+    done
+    bash "$baseline_check" "$work/jmods"
+fi
 
 "$bin/keytool" -list -cacerts -storepass changeit > "$work/cacerts.txt"
 grep -q 'trustedCertEntry' "$work/cacerts.txt"
