@@ -64,13 +64,7 @@ fetch_locked_archive() {
     fi
 }
 
-if [[ $boot_jdk == seed ]]; then
-    seed_archive="$out/$MACOS_SEED_ARCHIVE"
-    fetch_locked_archive "$seed_archive" "$MACOS_SEED_SHA256" "$MACOS_SEED_URL"
-    boot_jdk="$work/boot-jdk"
-    mkdir "$boot_jdk"
-    gtar -xzf "$seed_archive" -C "$boot_jdk" --strip-components=3
-elif [[ -z $boot_jdk ]]; then
+if [[ -z $boot_jdk ]]; then
     if [[ ! $BOOT_JDK_VERSION =~ ^21(\.[0-9]+)*-[0-9]+$ ]]; then
         printf '%s\n' 'Set BOOT_JDK_VERSION to an AOSStudio JDK 21 archive version.' >&2
         exit 1

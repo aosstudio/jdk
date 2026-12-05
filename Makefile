@@ -42,7 +42,6 @@ check:
 	@printf '%s\n' "$$OPENJDK_COMMIT" | grep -Eq '^[0-9a-f]{40}$$'
 	@printf '%s\n' "$$OPENJDK_SOURCE_EPOCH" | grep -Eq '^[1-9][0-9]*$$'
 	@printf '%s\n' "$$OPENJDK_SHA256" | grep -Eq '^[0-9a-f]{64}$$'
-	@printf '%s\n' "$$MACOS_SEED_SHA256" | grep -Eq '^[0-9a-f]{64}$$'
 
 ifeq ($(JDK_OS),macos)
 build:

@@ -41,13 +41,13 @@ brew install autoconf make gnu-tar
 export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer
 xcodebuild -downloadComponent MetalToolchain
 make check-host
-make build BOOT_JDK=seed
+make build
 make verify
-make build JDK_ARCH=x86_64 BOOT_JDK=seed
+make build JDK_ARCH=x86_64
 make verify JDK_ARCH=x86_64
 ```
 
-Use `BOOT_JDK=seed` for the initial builds. It downloads the locked ARM64 Eclipse Temurin JDK 21 archive and verifies its SHA-256 before extraction. After publishing the first ARM64 macOS Nightly, omit `BOOT_JDK` to use the AOSStudio `aarch64-macos` Nightly as the Boot JDK for both targets. `BOOT_JDK_VERSION` selects its archive version. You can also set `BOOT_JDK` to the home directory of a local ARM64 JDK 21. OpenJDK builds the ARM64 Build JDK it needs for cross-compilation. [macOS build lock](../locks/macos.mk)
+Both macOS targets use the AOSStudio `aarch64-macos` Nightly as the Boot JDK by default. `BOOT_JDK_VERSION` selects its archive version. You can also set `BOOT_JDK` to the home directory of a local ARM64 JDK 21. OpenJDK builds the ARM64 Build JDK it needs for cross-compilation. [macOS build lock](../locks/macos.mk)
 
 Each macOS build uses a clean source and build directory. With the same inputs, compare the SHA-256 digests of the resulting archives from two builds. The build uses the pinned OpenJDK timestamp for generated files and sorted archive entries and omits pre-generated CDS archives and identity-based code signing.
 
@@ -55,7 +55,7 @@ Each macOS build uses a clean source and build directory. With the same inputs, 
 
 ## Artifacts
 
-The manual Build workflow has a checkbox for each target. Only `x86_64-linux-gnu` is checked by default. To build only `x86_64-linux-musl`, uncheck GNU and check musl. Checking `all` builds every supported target regardless of the individual checkboxes. Both macOS targets use `xcode-27`. Select `macos_seed` for the initial macOS builds. A successful run on `main` publishes the selected archives. You can add another target to an existing versioned release by using the same build revision.
+The manual Build workflow has a checkbox for each target. Only `x86_64-linux-gnu` is checked by default. To build only `x86_64-linux-musl`, uncheck GNU and check musl. Checking `all` builds every supported target regardless of the individual checkboxes. Both macOS targets use `xcode-27`. A successful run on `main` publishes the selected archives. You can add another target to an existing versioned release by using the same build revision.
 
 The build writes `aosstudio-jdk-21.0.13.1-2-<arch>-linux-<libc>.tar.gz` or `aosstudio-jdk-21.0.13.1-2-<arch>-macos.tar.gz` to `out/dist/`. The architecture is `x86_64` or `aarch64` and the Linux libc is `gnu` or `musl`. Extract the archive for your host and set `JAVA_HOME` to the extracted root. Add `$JAVA_HOME/bin` to `PATH` to use the tools from a shell.
 
