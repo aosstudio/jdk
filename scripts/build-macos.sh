@@ -112,6 +112,7 @@ configure_args=(
     --with-version-build="${OPENJDK_TAG##*+}"
     --without-version-pre
     --without-version-opt
+    --with-build-user=AOSStudio
     --with-vendor-name=AOSStudio
 )
 if [[ $JDK_ARCH == x86_64 ]]; then
