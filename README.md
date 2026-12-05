@@ -1,13 +1,17 @@
 # AOSStudio JDK
 
-AOSStudio JDK builds a headless OpenJDK 21 for Gradle, Kotlin and AOSP build tools.
+AOSStudio JDK builds OpenJDK 21 for Gradle, Kotlin and AOSP build tools. The Linux builds are headless.
 
-## Supported Linux ABIs
+## Supported platforms
 
 - `x86_64-linux-gnu`
 - `x86_64-linux-musl`
 - `aarch64-linux-gnu`
 - `aarch64-linux-musl`
+- `aarch64-macos` (macOS 12 or later)
+- `x86_64-macos` (macOS 12 or later)
+
+[Build and installation instructions](docs/build.md)
 
 ## License
 
