@@ -23,6 +23,14 @@ on:
         description: Linux ARM64 with musl
         type: boolean
         default: false
+      aarch64-macos:
+        description: macOS ARM64
+        type: boolean
+        default: false
+      x86_64-macos:
+        description: macOS x86-64 (cross-compiled)
+        type: boolean
+        default: false
       build_revision:
         description: AOSStudio build revision for a versioned release. Leave empty for Nightly.
         type: string
@@ -81,6 +89,14 @@ jobs:
               "arch": "aarch64",
               "libc": "musl",
               "image": "docker.io/library/alpine:3.24.4@sha256:1829893486be257df5049ab3b7fc95afbd0fc09d89803cbc580bda1ba5386b29"
+            },
+            "aarch64-macos": {
+              "runner": "xcode-27",
+              "arch": "aarch64"
+            },
+            "x86_64-macos": {
+              "runner": "xcode-27",
+              "arch": "x86_64"
             }
           }
           JSON
@@ -120,6 +136,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          submodules: true
 
       - name: Install Debian host dependencies
         if: matrix.libc == 'gnu'
@@ -128,6 +145,18 @@ jobs:
       - name: Install Alpine host dependencies
         if: matrix.target == 'x86_64-linux-musl'
         run: xargs apk add --no-cache < ci/alpine-3.24-packages.txt
+
+      - name: Prepare Xcode 27.2
+        if: matrix.runner == 'xcode-27'
+        run: |
+          export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer
+          xcodebuild -version
+          # https://github.com/actions/runner-images/issues/14548
+          if ! xcrun --sdk macosx metal --version; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
+          printf 'DEVELOPER_DIR=%s\n' "$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          brew install autoconf make
 
       - name: Start Alpine ARM64 build container
         if: matrix.target == 'aarch64-linux-musl'

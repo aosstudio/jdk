@@ -110,6 +110,7 @@ version_build=${OPENJDK_TAG##*+}
         --with-version-build="$version_build" \
         --without-version-pre \
         --without-version-opt \
+        --with-build-user=AOSStudio \
         --with-vendor-name=AOSStudio
     env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL make JOBS="$jobs" jdk-image
 )

@@ -30,8 +30,6 @@ fi
 program_headers=$(readelf --program-headers "$bin/java")
 grep -Fq "[Requesting program interpreter: $interpreter]" <<< "$program_headers"
 
-version=${OPENJDK_TAG#jdk-}
-[[ $("$bin/javac" -version) == "javac ${version%+*}" ]]
 test -s "$JAVA_HOME/lib/src.zip"
 test -s "$JAVA_HOME/jmods/java.base.jmod"
 test -s "$JAVA_HOME/legal/java.base/LICENSE"
@@ -45,17 +43,4 @@ if [[ $JDK_ARCH == x86_64 ]]; then
     bash "$baseline_check" "$work/jmods"
 fi
 
-"$bin/keytool" -list -cacerts -storepass changeit > "$work/cacerts.txt"
-grep -q 'trustedCertEntry' "$work/cacerts.txt"
-
-fixture=tests/Hello.java
-"$bin/javac" --release 17 -d "$work" "$fixture"
-"$bin/jar" --create --file "$work/hello.jar" --main-class Hello -C "$work" Hello.class
-[[ $("$bin/java" -jar "$work/hello.jar") == 'Hello from OpenJDK' ]]
-
-"$bin/jlink" --module-path "$JAVA_HOME/jmods" --add-modules java.base --output "$work/runtime"
-[[ $("$work/runtime/bin/java" -jar "$work/hello.jar") == 'Hello from OpenJDK' ]]
-
-"$bin/javadoc" -quiet -Xdoclint:all,-missing --no-platform-links -d "$work/javadoc" "$fixture"
-test -s "$work/javadoc/Hello.html"
-printf '%s\n' 'Packaged JDK verified.'
+bash scripts/verify-jdk-tools.sh "$work"
