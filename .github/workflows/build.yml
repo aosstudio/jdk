@@ -239,10 +239,12 @@ jobs:
             assets+=("${matches[0]}")
           done <<< "$targets"
 
+          source_fields='^OpenJDK (tag|commit|source|source SHA-256): '
           build_info=$(tar -xzOf "${assets[0]}" ./aosstudio-build-info.txt)
           for asset in "${assets[@]:1}"; do
             other_info=$(tar -xzOf "$asset" ./aosstudio-build-info.txt)
-            diff <(grep '^OpenJDK ' <<< "$build_info") <(grep '^OpenJDK ' <<< "$other_info")
+            diff <(grep -E "$source_fields" <<< "$build_info") \
+              <(grep -E "$source_fields" <<< "$other_info")
           done
           source_url=$(sed -n 's/^OpenJDK source: //p' <<< "$build_info")
           version=$(sed -n 's/^OpenJDK tag: jdk-//p' <<< "$build_info")
