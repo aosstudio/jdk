@@ -28,31 +28,6 @@ else
     mach_arch=x86_64
 fi
 
-check_macho() {
-    local path=$1 arch build
-    arch=$(xcrun lipo -archs "$path")
-    build=$(xcrun vtool -show-build "$path")
-    if [[ $arch != "$mach_arch" ]] ||
-            ! awk '
-                $1 == "cmd" {
-                    legacy_macos = ($2 == "LC_VERSION_MIN_MACOSX")
-                    macos = 0
-                }
-                $1 == "platform" { macos = ($2 == "MACOS") }
-                ((macos && $1 == "minos") || (legacy_macos && $1 == "version")) &&
-                        $2 ~ /^[0-9]+\.[0-9]+(\.[0-9]+)?$/ {
-                    split($2, version, ".")
-                    compatible = version[1] < 12 ||
-                        (version[1] == 12 && version[2] == 0 && version[3] + 0 == 0)
-                }
-                END { exit !compatible }
-            ' <<< "$build"; then
-        printf 'Expected %s Mach-O with a macOS deployment target of 12.0 or earlier in %s\n%s\n' \
-            "$mach_arch" "$path" "$build" >&2
-        return 1
-    fi
-}
-
 # Each JMOD has a four-byte header before its ZIP payload. macOS tar reads it directly.
 for module in "$JAVA_HOME"/jmods/*.jmod; do
     module_dir="$work/jmods/${module##*/}"
@@ -61,10 +36,8 @@ for module in "$JAVA_HOME"/jmods/*.jmod; do
 done
 test -s "$work/jmods/java.base.jmod/lib/server/libjvm.dylib"
 find "$JAVA_HOME/bin" "$JAVA_HOME/lib" "$work/jmods" -type f \
-    \( -path '*/bin/*' -o -name '*.dylib' -o -name jspawnhelper \) -print0 > "$work/native-files"
-while IFS= read -r -d '' path; do
-    check_macho "$path"
-done < "$work/native-files"
+    \( -path '*/bin/*' -o -name '*.dylib' -o -name jspawnhelper \) \
+    -exec bash build-common/scripts/check-macho.sh "$mach_arch" 12.0 {} +
 
 if [[ $(uname -m) == "$mach_arch" ]] ||
         { [[ $mach_arch == x86_64 ]] && /usr/bin/arch -x86_64 /usr/bin/true 2>/dev/null; }; then
