@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C TZ=UTC
+# OpenJDK reads the architecture and version from the compiler's English banner.
+export VSLANG=1033
+umask 022
+
+if [[ $(uname -s) != MSYS* ]] || ! command -v pacman > /dev/null; then
+    printf '%s\n' 'Run the Windows build in the MSYS2 MSYS shell.' >&2
+    exit 1
+fi
+for tool in autoconf make cygpath ldd diff file zip unzip; do
+    if ! command -v "$tool" > /dev/null; then
+        printf 'Install %s in MSYS2.\n' "$tool" >&2
+        exit 1
+    fi
+done
+if [[ $1 == --check-host ]]; then
+    exit 0
+fi
+
+boot_jdk=$1
+jobs=$2
+if [[ ! $jobs =~ ^[1-9][0-9]*$ ]]; then
+    printf '%s\n' 'Set BUILD_JOBS to a positive integer.' >&2
+    exit 1
+fi
+
+mkdir -p out
+out=$(cd out && pwd -P)
+work=$(mktemp -d "$out/$HOST_TRIPLET.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+
+fetch_archive() {
+    local archive=$1 sha256=$2 url=$3
+    if [[ ! -f "$archive" ]]; then
+        curl --disable --fail --silent --show-error --location --retry 3 \
+            --proto '=https' --proto-redir '=https' --connect-timeout 30 --max-time 600 \
+            --output "$work/download" "$url"
+        printf '%s  %s\n' "$sha256" "$work/download" | sha256sum --check
+        mv -f "$work/download" "$archive"
+    else
+        printf '%s  %s\n' "$sha256" "$archive" | sha256sum --check
+    fi
+}
+
+if [[ -z $boot_jdk ]]; then
+    boot_arch=x64
+    if [[ $JDK_ARCH == aarch64 ]]; then
+        boot_arch=aarch64
+    fi
+    boot_asset="microsoft-jdk-$WINDOWS_BOOT_VERSION-windows-$boot_arch.zip"
+    boot_archive="$out/$boot_asset"
+    fetch_archive "$boot_archive" "$WINDOWS_BOOT_SHA256" "https://aka.ms/download-jdk/$boot_asset"
+    unzip -q "$boot_archive" -d "$work/boot"
+    boot_dirs=("$work/boot"/*/)
+    if [[ ${#boot_dirs[@]} != 1 ]]; then
+        printf 'Expected one JDK directory in %s.\n' "$boot_asset" >&2
+        exit 1
+    fi
+    boot_jdk=${boot_dirs[0]}
+else
+    boot_jdk=$(cygpath -u "$boot_jdk")
+fi
+if [[ ! -x "$boot_jdk/bin/java.exe" || ! -x "$boot_jdk/bin/javac.exe" ]]; then
+    printf '%s\n' 'Set BOOT_JDK to the home directory of a Windows OpenJDK 21 installation.' >&2
+    exit 1
+fi
+boot_jdk=$(cd "$boot_jdk" && pwd -P)
+
+cached_source="$out/$SOURCE_ARCHIVE"
+fetch_archive "$cached_source" "$OPENJDK_SHA256" "$OPENJDK_SOURCE_URL"
+source_tree="$work/source"
+build_dir="$work/build"
+mkdir "$source_tree" "$build_dir"
+tar -xzf "$cached_source" -C "$source_tree" --strip-components=1
+
+# The MSYS2 runtime can run under x64 emulation on ARM64 Windows.
+windows_triplet="$JDK_ARCH-pc-mingw32"
+(
+    cd "$build_dir"
+    bash "$source_tree/configure" \
+        --build="$windows_triplet" \
+        --openjdk-target="$windows_triplet" \
+        --with-toolchain-version=2026 \
+        --with-boot-jdk="$boot_jdk" \
+        --disable-cds-archive \
+        --disable-javac-server \
+        --disable-warnings-as-errors \
+        --with-native-debug-symbols=none \
+        --with-source-date="$OPENJDK_SOURCE_EPOCH" \
+        --with-version-build="${OPENJDK_TAG##*+}" \
+        --without-version-pre \
+        --without-version-opt \
+        --with-build-user=AOSStudio \
+        --with-vendor-name=AOSStudio
+    env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL make JOBS="$jobs" jdk-image
+)
+
+jdk_image="$build_dir/images/jdk"
+{
+    printf 'OpenJDK tag: %s\nOpenJDK commit: %s\n' "$OPENJDK_TAG" "$OPENJDK_COMMIT"
+    printf 'OpenJDK source: %s\nOpenJDK source SHA-256: %s\n' "$OPENJDK_SOURCE_URL" "$OPENJDK_SHA256"
+    grep -E '^(CC_VERSION_(STRING|NUMBER)|TOOLCHAIN_VERSION)[[:space:]]*:=' "$build_dir/spec.gmk"
+    "$boot_jdk/bin/java.exe" -version 2>&1
+} > "$jdk_image/aosstudio-build-info.txt"
+
+tar --create --format=gnu --sort=name --mtime="@$OPENJDK_SOURCE_EPOCH" \
+    --numeric-owner --owner=0 --group=0 --directory "$jdk_image" . |
+    gzip -n > "$work/$JDK_ASSET.tar.gz"
+mkdir -p "$out/dist"
+mv -f "$work/$JDK_ASSET.tar.gz" "$out/dist/"

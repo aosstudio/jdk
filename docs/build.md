@@ -53,11 +53,33 @@ Each macOS build uses a clean source and build directory. With the same inputs, 
 
 `make verify` checks the Mach-O architecture and requires a macOS deployment target of 12.0 or earlier for the JDK's launchers and native libraries, including those in its JMODs. It runs the same Java tool smoke tests as on Linux when the host can run the built JDK. Use an Intel Mac or Apple Silicon with Rosetta to run the x86-64 smoke tests.
 
+## Build on Windows
+
+Use the same Visual Studio 2026 Build Tools 18.13.0 as the CI builds. From an elevated PowerShell, run the setup script to install the host's C++ tools, English language resources and Windows SDK 26100, and select the resulting instance for the build shell. [Visual Studio release history](https://learn.microsoft.com/en-us/visualstudio/releases/2026/release-history)
+
+```powershell
+$env:VS180COMNTOOLS = & ./scripts/install-windows-build-tools.ps1
+$env:MSYSTEM = 'MSYS'
+$env:CHERE_INVOKING = '1'
+& C:\msys64\usr\bin\bash.exe --login
+```
+
+Open the MSYS2 **MSYS** shell in a checkout on a local disk. For a portable MSYS2 installation, extract the official base archive and run its login shell once to initialize it. Install the MSYS packages below. If the core update closes the shell, reopen it and repeat the package command. [MSYS2 installer](https://www.msys2.org/docs/installer/) · [MSYS2 updates](https://www.msys2.org/docs/updating/)
+
+```sh
+pacman -Syu --needed autoconf make diffutils file zip unzip
+make check-host
+make build
+make verify
+```
+
+The first Windows build uses the architecture-matched Microsoft OpenJDK 21 ZIP and verifies its locked SHA-256. Set `BOOT_JDK` to use an existing JDK 21. The Windows builds include the desktop modules. `make verify` checks the PE architecture of launchers and DLLs, including those in the JMODs, and runs the Java tool smoke tests. [Boot JDK lock](../locks/windows.mk)
+
 ## Artifacts
 
-The manual Build workflow has a checkbox for each target. Only `x86_64-linux-gnu` is checked by default. To build only `x86_64-linux-musl`, uncheck GNU and check musl. Checking `all` builds every supported target regardless of the individual checkboxes. Both macOS targets use `xcode-27`. A successful run on `main` publishes the selected archives. You can add another target to an existing versioned release by using the same build revision.
+The manual Build workflow has a checkbox for each target. Only `x86_64-linux-gnu` is checked by default. To build only `x86_64-linux-musl`, uncheck GNU and check musl. Checking `all` builds every supported target regardless of the individual checkboxes. Both macOS targets use `xcode-27`. Windows x64 uses `windows-2025` and Windows ARM64 uses `windows-11-arm`. A successful run on `main` publishes the selected archives. You can add another target to an existing versioned release by using the same build revision.
 
-The build writes `aosstudio-jdk-21.0.13.1-2-<arch>-linux-<libc>.tar.gz` or `aosstudio-jdk-21.0.13.1-2-<arch>-macos.tar.gz` to `out/dist/`. The architecture is `x86_64` or `aarch64` and the Linux libc is `gnu` or `musl`. Extract the archive for your host and set `JAVA_HOME` to the extracted root. Add `$JAVA_HOME/bin` to `PATH` to use the tools from a shell.
+The build writes `aosstudio-jdk-21.0.13.1-2-<arch>-<platform>.tar.gz` to `out/dist/`. The architecture is `x86_64` or `aarch64`. The platform is `linux-gnu`, `linux-musl`, `macos` or `windows`. Extract the archive for your host and set `JAVA_HOME` to the extracted root. Add its `bin` directory to `PATH` to use the tools from a shell.
 
 The package retains the upstream notices and records the exact OpenJDK source URL and checksum in `aosstudio-build-info.txt`. The release page links to that corresponding source archive. OpenJDK is distributed under GPL version 2 with the Classpath Exception where marked. [OpenJDK license](https://github.com/openjdk/jdk21u/blob/7a7090bd432d6e8b4e6106593957513a84e7add4/LICENSE)
 
