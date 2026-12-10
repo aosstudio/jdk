@@ -75,6 +75,12 @@ build_dir="$work/build"
 mkdir "$source_tree" "$build_dir"
 tar -xzf "$cached_source" -C "$source_tree" --strip-components=1
 
+# Select the native compiler for Windows ARM64 builds.
+# https://bugs.openjdk.org/browse/JDK-8353066
+toolchain="$source_tree/make/autoconf/toolchain_microsoft.m4"
+sed -i '/# for host x86-64, target aarch64/,+2c\        VCVARSFILES="vcvarsarm64.bat"' "$toolchain"
+grep -Fq 'VCVARSFILES="vcvarsarm64.bat"' "$toolchain"
+
 # The MSYS2 runtime can run under x64 emulation on ARM64 Windows.
 windows_triplet="$JDK_ARCH-pc-mingw32"
 (
