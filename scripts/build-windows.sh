@@ -44,11 +44,13 @@ fetch_archive() {
     fi
 }
 
+boot_arch=x64
+sdk_arch=x64
+if [[ $JDK_ARCH == aarch64 ]]; then
+    boot_arch=aarch64
+    sdk_arch=arm64
+fi
 if [[ -z $boot_jdk ]]; then
-    boot_arch=x64
-    if [[ $JDK_ARCH == aarch64 ]]; then
-        boot_arch=aarch64
-    fi
     boot_asset="microsoft-jdk-$WINDOWS_BOOT_VERSION-windows-$boot_arch.zip"
     boot_archive="$out/$boot_asset"
     fetch_archive "$boot_archive" "$WINDOWS_BOOT_SHA256" "https://aka.ms/download-jdk/$boot_asset"
@@ -67,6 +69,14 @@ if [[ ! -x "$boot_jdk/bin/java.exe" || ! -x "$boot_jdk/bin/javac.exe" ]]; then
     exit 1
 fi
 boot_jdk=$(cd "$boot_jdk" && pwd -P)
+
+sdk_package="microsoft.windows.sdk.cpp.$sdk_arch"
+sdk_asset="$sdk_package.$WINDOWS_SDK_LIB_VERSION.nupkg"
+sdk_archive="$out/$sdk_asset"
+fetch_archive "$sdk_archive" "$WINDOWS_SDK_LIB_SHA256" \
+    "https://api.nuget.org/v3-flatcontainer/$sdk_package/$WINDOWS_SDK_LIB_VERSION/$sdk_asset"
+unzip -q "$sdk_archive" "c/ucrt/$sdk_arch/*" "c/um/$sdk_arch/*" -d "$work/sdk"
+sdk_lib_dir=$(cygpath -ms "$work/sdk/c")
 
 cached_source="$out/$SOURCE_ARCHIVE"
 fetch_archive "$cached_source" "$OPENJDK_SHA256" "$OPENJDK_SOURCE_URL"
@@ -111,9 +121,13 @@ SED
 sed -i '/-Duser.language=en -Duser.country=US/s//& -Xint -Duser.timezone=UTC -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8/' \
     "$source_tree/make/GenerateLinkOptData.gmk"
 
-# The ct.sym generator uses the boot JVM's time zone for ZIP entry timestamps.
-# https://bugs.openjdk.org/browse/JDK-8327466
-configure_args=(--with-boot-jdk-jvmargs=-Duser.timezone=UTC)
+configure_args=(
+    # The ct.sym generator uses the boot JVM's time zone for ZIP entry timestamps.
+    # https://bugs.openjdk.org/browse/JDK-8327466
+    --with-boot-jdk-jvmargs=-Duser.timezone=UTC
+    # Search the pinned SDK libraries before the libraries installed on the host.
+    "--with-extra-ldflags=-libpath:$sdk_lib_dir/ucrt/$sdk_arch -libpath:$sdk_lib_dir/um/$sdk_arch"
+)
 if [[ $JDK_ARCH == x86_64 ]]; then
     sdk_dir=$(cygpath -u "$(printenv 'ProgramFiles(x86)')")
     configure_args+=("--with-ucrt-dll-dir=$sdk_dir/Windows Kits/10/Redist/$WINDOWS_SDK_VERSION/ucrt/DLLs/x64")
@@ -146,6 +160,8 @@ jdk_image="$build_dir/images/jdk"
 {
     printf 'OpenJDK tag: %s\nOpenJDK commit: %s\n' "$OPENJDK_TAG" "$OPENJDK_COMMIT"
     printf 'OpenJDK source: %s\nOpenJDK source SHA-256: %s\n' "$OPENJDK_SOURCE_URL" "$OPENJDK_SHA256"
+    printf 'Windows SDK libraries: %s %s\nWindows SDK libraries SHA-256: %s\n' \
+        "$sdk_package" "$WINDOWS_SDK_LIB_VERSION" "$WINDOWS_SDK_LIB_SHA256"
     grep -E '^(CC_VERSION_(STRING|NUMBER)|TOOLCHAIN_VERSION)[[:space:]]*:=' "$build_dir/spec.gmk"
     "$boot_jdk/bin/java.exe" -version 2>&1
 } > "$jdk_image/aosstudio-build-info.txt"

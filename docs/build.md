@@ -73,7 +73,7 @@ make build
 make verify
 ```
 
-The first Windows build uses the architecture-matched Microsoft OpenJDK 21 ZIP and verifies its locked SHA-256. Set `BOOT_JDK` to use an existing JDK 21. The Windows builds include the desktop modules. `make verify` checks the PE architecture of launchers and DLLs, including those in the JMODs, and runs the Java tool smoke tests. [Boot JDK lock](../locks/windows.mk)
+The first Windows build downloads the architecture-matched Microsoft OpenJDK 21 and Windows SDK C++ library archives and verifies their locked SHA-256 digests. Set `BOOT_JDK` to use an existing JDK 21. The Windows builds include the desktop modules. `make verify` checks the PE architecture of launchers and DLLs, including those in the JMODs, and runs the Java tool smoke tests. [Windows dependency locks](../locks/windows.mk)
 
 ## Artifacts
 
