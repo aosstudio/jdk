@@ -99,14 +99,13 @@ cat > "$source_tree/make/data/interim-java-codepage.manifest" <<'XML'
   </application>
 </assembly>
 XML
-# shellcheck disable=SC2016
-sed -i '/$(TOUCH) \$@/i\
-sed -i '/$(TOUCH) \$@/i\
-\t$(MT) -nologo -inputresource:"$@;#1" \\\n+\t    -manifest $(TOPDIR)/make/data/interim-java-codepage.manifest \\\n+\t    -outputresource:"$@;#1"' "$source_tree/make/InterimImage.gmk"
-\t$(MT) -nologo -inputresource:"$@;#1" \\\n+\t    -manifest $(TOPDIR)/make/data/interim-java-codepage.manifest \\\n+\t    -outputresource:"$@;#1"' "$source_tree/make/InterimImage.gmk"
+sed -i -f - "$source_tree/make/InterimImage.gmk" <<'SED'
+/$(TOUCH) \$@/i\
+\t$(MT) -nologo -inputresource:"$@;#1" \\\
+\t    -manifest $(TOPDIR)/make/data/interim-java-codepage.manifest \\\
+\t    -outputresource:"$@;#1"
+SED
 
-
-# Generate the classlist without JIT-dependent loading or host console settings.
 # Generate the classlist without JIT-dependent loading or host console settings.
 # https://bugs.openjdk.org/browse/JDK-8378371
 sed -i '/-Duser.language=en -Duser.country=US/s//& -Xint -Duser.timezone=UTC -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8/' \
