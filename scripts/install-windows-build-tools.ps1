@@ -20,7 +20,7 @@ $components = @($compiler, 'Microsoft.VisualStudio.Component.Windows11SDK.26100'
 function Find-BuildTools {
     if (Test-Path -LiteralPath $vswhere) {
         & $vswhere -latest -products Microsoft.VisualStudio.Product.BuildTools -version $versionRange `
-            -requires $components -property installationPath | Select-Object -First 1
+            -requires $components -property installationPath
         if ($LASTEXITCODE -ne 0) { throw "vswhere failed with exit code $LASTEXITCODE." }
     }
 }
