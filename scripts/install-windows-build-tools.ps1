@@ -10,12 +10,16 @@ $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer
 $installPath = Join-Path $env:ProgramFiles 'Microsoft Visual Studio\18\BuildTools'
 
 $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
-$compiler = switch ($cpu.Architecture) {
+$compilerComponents = switch ($cpu.Architecture) {
     9 { 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64' }
-    12 { 'Microsoft.VisualStudio.Component.VC.Tools.ARM64' }
+    12 {
+        'Microsoft.VisualStudio.Component.VC.Tools.ARM64'
+        # The ARM64 compiler component does not include the vcvars extension.
+        'Microsoft.VisualStudio.Component.VC.CoreBuildTools'
+    }
     default { throw 'A Windows x64 or ARM64 host is required.' }
 }
-$components = @($compiler, 'Microsoft.VisualStudio.Component.Windows11SDK.26100', 'Microsoft.VisualStudio.Component.VC.Redist.14.Latest')
+$components = @($compilerComponents) + @('Microsoft.VisualStudio.Component.Windows11SDK.26100', 'Microsoft.VisualStudio.Component.VC.Redist.14.Latest')
 
 function Find-BuildTools {
     if (Test-Path -LiteralPath $vswhere) {
