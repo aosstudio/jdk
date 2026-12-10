@@ -87,12 +87,34 @@ grep -Fq 'VCVARSFILES="vcvarsarm64.bat"' "$toolchain"
 sed -i '/_RCFLAGS).*_SYSROOT_CFLAGS).*CC_OUT_OPTION/s/_RC) /_RC) -c1252 /' \
     "$source_tree/make/common/NativeCompilation.gmk"
 
+# Give the build-only interim Java launcher a fixed ANSI code page.
+# https://bugs.openjdk.org/browse/JDK-8209381
+cat > "$source_tree/make/data/interim-java-codepage.manifest" <<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage>
+    </windowsSettings>
+  </application>
+</assembly>
+XML
+# shellcheck disable=SC2016
+sed -i '/$(TOUCH) \$@/i\
+sed -i '/$(TOUCH) \$@/i\
+\t$(MT) -nologo -inputresource:"$@;#1" \\\n+\t    -manifest $(TOPDIR)/make/data/interim-java-codepage.manifest \\\n+\t    -outputresource:"$@;#1"' "$source_tree/make/InterimImage.gmk"
+\t$(MT) -nologo -inputresource:"$@;#1" \\\n+\t    -manifest $(TOPDIR)/make/data/interim-java-codepage.manifest \\\n+\t    -outputresource:"$@;#1"' "$source_tree/make/InterimImage.gmk"
+
+
+# Generate the classlist without JIT-dependent loading or host console settings.
 # Generate the classlist without JIT-dependent loading or host console settings.
 # https://bugs.openjdk.org/browse/JDK-8378371
 sed -i '/-Duser.language=en -Duser.country=US/s//& -Xint -Duser.timezone=UTC -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8/' \
     "$source_tree/make/GenerateLinkOptData.gmk"
 
-configure_args=()
+# The ct.sym generator uses the boot JVM's time zone for ZIP entry timestamps.
+# https://bugs.openjdk.org/browse/JDK-8327466
+configure_args=(--with-boot-jdk-jvmargs=-Duser.timezone=UTC)
 if [[ $JDK_ARCH == x86_64 ]]; then
     sdk_dir=$(cygpath -u "$(printenv 'ProgramFiles(x86)')")
     configure_args+=("--with-ucrt-dll-dir=$sdk_dir/Windows Kits/10/Redist/$WINDOWS_SDK_VERSION/ucrt/DLLs/x64")
