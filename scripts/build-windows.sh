@@ -76,7 +76,8 @@ sdk_archive="$out/$sdk_asset"
 fetch_archive "$sdk_archive" "$WINDOWS_SDK_LIB_SHA256" \
     "https://api.nuget.org/v3-flatcontainer/$sdk_package/$WINDOWS_SDK_LIB_VERSION/$sdk_asset"
 unzip -q "$sdk_archive" "c/ucrt/$sdk_arch/*" "c/um/$sdk_arch/*" -d "$work/sdk"
-sdk_lib_dir=$(cygpath -ms "$work/sdk/c")
+# Let OpenJDK's fixpath translate MSYS paths for the native linker.
+sdk_lib_dir=$(cygpath -u "$(cygpath -d "$work/sdk/c")")
 
 cached_source="$out/$SOURCE_ARCHIVE"
 fetch_archive "$cached_source" "$OPENJDK_SHA256" "$OPENJDK_SOURCE_URL"
