@@ -244,6 +244,9 @@ jobs:
           else
             make verify
           fi
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            make verify-bootstrap
+          fi
 
   publish:
     needs: [plan, build]

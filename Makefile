@@ -77,5 +77,13 @@ verify:
 	bash scripts/verify-linux.sh "$(BASELINE_CHECK)"
 endif
 
+ifeq ($(JDK_OS),windows)
+.PHONY: verify-bootstrap
+verify-bootstrap:
+ifeq ($(JDK_VERSION),$(WINDOWS_BOOT_VERSION))
+	printf '%s  %s\n' "$$WINDOWS_BOOT_SHA256" "out/dist/$(JDK_ASSET).tar.gz" | sha256sum --check
+endif
+endif
+
 package-name:
 	@printf '%s.tar.gz\n' '$(JDK_ASSET)'

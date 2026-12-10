@@ -44,23 +44,19 @@ fetch_archive() {
     fi
 }
 
-boot_arch=x64
 sdk_arch=x64
 if [[ $JDK_ARCH == aarch64 ]]; then
-    boot_arch=aarch64
     sdk_arch=arm64
 fi
 if [[ -z $boot_jdk ]]; then
-    boot_asset="microsoft-jdk-$WINDOWS_BOOT_VERSION-windows-$boot_arch.zip"
+    boot_asset="aosstudio-jdk-$WINDOWS_BOOT_VERSION-$HOST_TRIPLET.tar.gz"
     boot_archive="$out/$boot_asset"
-    fetch_archive "$boot_archive" "$WINDOWS_BOOT_SHA256" "https://aka.ms/download-jdk/$boot_asset"
-    unzip -q "$boot_archive" -d "$work/boot"
-    boot_dirs=("$work/boot"/*/)
-    if [[ ${#boot_dirs[@]} != 1 ]]; then
-        printf 'Expected one JDK directory in %s.\n' "$boot_asset" >&2
-        exit 1
-    fi
-    boot_jdk=${boot_dirs[0]}
+    fetch_archive "$boot_archive" "$WINDOWS_BOOT_SHA256" \
+        "https://github.com/aosstudio/jdk/releases/download/latest/$boot_asset"
+    printf 'Boot JDK Nightly asset: %s (SHA-256 %s)\n' "$boot_asset" "$WINDOWS_BOOT_SHA256"
+    boot_jdk="$work/boot"
+    mkdir "$boot_jdk"
+    tar -xzf "$boot_archive" -C "$boot_jdk"
 else
     boot_jdk=$(cygpath -u "$boot_jdk")
 fi
