@@ -71,8 +71,9 @@ boot_jdk=$(cd "$boot_jdk" && pwd -P)
 cached_source="$out/$SOURCE_ARCHIVE"
 fetch_archive "$cached_source" "$OPENJDK_SHA256" "$OPENJDK_SOURCE_URL"
 source_tree="$work/source"
-build_dir="$work/build"
-mkdir "$source_tree" "$build_dir"
+# OpenJDK maps source paths under the source root, including generated files.
+build_dir="$source_tree/build/jdk"
+mkdir -p "$build_dir"
 tar -xzf "$cached_source" -C "$source_tree" --strip-components=1
 
 # Select the native compiler for Windows ARM64 builds.
@@ -80,6 +81,22 @@ tar -xzf "$cached_source" -C "$source_tree" --strip-components=1
 toolchain="$source_tree/make/autoconf/toolchain_microsoft.m4"
 sed -i '/# for host x86-64, target aarch64/,+2c\        VCVARSFILES="vcvarsarm64.bat"' "$toolchain"
 grep -Fq 'VCVARSFILES="vcvarsarm64.bat"' "$toolchain"
+
+# The resource macros use Windows-1252 escapes, including the copyright sign.
+# https://bugs.openjdk.org/browse/JDK-8301971
+sed -i '/_RCFLAGS).*_SYSROOT_CFLAGS).*CC_OUT_OPTION/s/_RC) /_RC) -c1252 /' \
+    "$source_tree/make/common/NativeCompilation.gmk"
+
+# Generate the classlist without JIT-dependent loading or host console settings.
+# https://bugs.openjdk.org/browse/JDK-8378371
+sed -i '/-Duser.language=en -Duser.country=US/s//& -Xint -Duser.timezone=UTC -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8/' \
+    "$source_tree/make/GenerateLinkOptData.gmk"
+
+configure_args=()
+if [[ $JDK_ARCH == x86_64 ]]; then
+    sdk_dir=$(cygpath -u "$(printenv 'ProgramFiles(x86)')")
+    configure_args+=("--with-ucrt-dll-dir=$sdk_dir/Windows Kits/10/Redist/$WINDOWS_SDK_VERSION/ucrt/DLLs/x64")
+fi
 
 # The MSYS2 runtime can run under x64 emulation on ARM64 Windows.
 windows_triplet="$JDK_ARCH-pc-mingw32"
@@ -99,7 +116,8 @@ windows_triplet="$JDK_ARCH-pc-mingw32"
         --without-version-pre \
         --without-version-opt \
         --with-build-user=AOSStudio \
-        --with-vendor-name=AOSStudio
+        --with-vendor-name=AOSStudio \
+        "${configure_args[@]}"
     env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL make JOBS="$jobs" jdk-image
 )
 
