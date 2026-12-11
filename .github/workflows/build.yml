@@ -31,6 +31,14 @@ on:
         description: macOS x86-64 (cross-compiled)
         type: boolean
         default: false
+      x86_64-windows:
+        description: Windows x64
+        type: boolean
+        default: false
+      aarch64-windows:
+        description: Windows ARM64
+        type: boolean
+        default: false
       build_revision:
         description: AOSStudio build revision for a versioned release. Leave empty for Nightly.
         type: string
@@ -97,6 +105,16 @@ jobs:
             "x86_64-macos": {
               "runner": "xcode-27",
               "arch": "x86_64"
+            },
+            "x86_64-windows": {
+              "runner": "windows-2025",
+              "arch": "x86_64",
+              "windows": true
+            },
+            "aarch64-windows": {
+              "runner": "windows-11-arm",
+              "arch": "aarch64",
+              "windows": true
             }
           }
           JSON
@@ -116,11 +134,13 @@ jobs:
     container: ${{ matrix.target != 'aarch64-linux-musl' && matrix.image || '' }}
     defaults:
       run:
-        shell: bash
+        shell: ${{ matrix.windows && 'C:/msys64/usr/bin/bash.exe --login -eo pipefail "{0}"' || 'bash' }}
     env:
       JDK_ARCH: ${{ matrix.arch }}
       JDK_LIBC: ${{ matrix.libc }}
       ALPINE_ARM64: ${{ matrix.target == 'aarch64-linux-musl' }}
+      MSYSTEM: ${{ matrix.windows && 'MSYS' || '' }}
+      CHERE_INVOKING: ${{ matrix.windows && '1' || '' }}
     steps:
       - name: Install Debian checkout dependencies
         if: matrix.libc == 'gnu'
@@ -145,6 +165,22 @@ jobs:
       - name: Install Alpine host dependencies
         if: matrix.target == 'x86_64-linux-musl'
         run: xargs apk add --no-cache < ci/alpine-3.24-packages.txt
+
+      - name: Install MSYS2 host dependencies
+        if: matrix.windows
+        shell: pwsh
+        run: |
+          $msys = 'C:\msys64\usr\bin\bash.exe'
+          & $msys -lc 'pacman -Syu --noconfirm'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $msys -lc 'pacman -Syu --needed --noconfirm autoconf make diffutils file zip unzip'
+
+      - name: Prepare Visual Studio Build Tools
+        if: matrix.windows
+        shell: pwsh
+        run: |
+          $tools = & ./scripts/install-windows-build-tools.ps1
+          "VS180COMNTOOLS=$tools" >> $env:GITHUB_ENV
 
       - name: Prepare Xcode 27.2
         if: matrix.runner == 'xcode-27'
@@ -187,7 +223,11 @@ jobs:
           "${make_cmd[@]}" build
           asset=$("${make_cmd[@]}" --no-print-directory package-name)
           test -s "out/dist/$asset"
-          printf 'asset=%s\n' "$asset" >> "$GITHUB_OUTPUT"
+          output=$GITHUB_OUTPUT
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            output=$(cygpath -u "$output")
+          fi
+          printf 'asset=%s\n' "$asset" >> "$output"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -203,6 +243,9 @@ jobs:
             docker exec jdk-build make verify
           else
             make verify
+          fi
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            make verify-bootstrap
           fi
 
   publish:

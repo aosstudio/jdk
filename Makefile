@@ -1,10 +1,17 @@
 include locks/openjdk.mk
 include locks/macos.mk
+include locks/windows.mk
 
 BOOT_JDK ?=
 BUILD_JOBS ?= 4
-JDK_OS ?= $(if $(filter Darwin,$(shell uname -s)),macos,linux)
+HOST_OS := $(shell uname -s)
+JDK_OS ?= $(if $(filter Darwin,$(HOST_OS)),macos,$(if $(filter MSYS% MINGW%,$(HOST_OS)),windows,linux))
+ifeq ($(JDK_OS),windows)
+# An emulated MSYS2 process can report AMD64 even on ARM64 Windows.
+JDK_ARCH ?= $(if $(or $(findstring -ARM64,$(HOST_OS)),$(filter ARM64,$(PROCESSOR_ARCHITECTURE) $(PROCESSOR_ARCHITEW6432))),aarch64,x86_64)
+else
 JDK_ARCH ?= $(subst arm64,aarch64,$(shell uname -m))
+endif
 JDK_LIBC ?= gnu
 
 ifneq ($(JDK_ARCH),x86_64)
@@ -13,8 +20,8 @@ $(error Set JDK_ARCH to x86_64 or aarch64)
 endif
 endif
 
-ifeq ($(JDK_OS),macos)
-HOST_TRIPLET := $(JDK_ARCH)-macos
+ifneq ($(filter macos windows,$(JDK_OS)),)
+HOST_TRIPLET := $(JDK_ARCH)-$(JDK_OS)
 else ifeq ($(JDK_OS),linux)
 ifneq ($(JDK_LIBC),gnu)
 ifneq ($(JDK_LIBC),musl)
@@ -23,7 +30,7 @@ endif
 endif
 HOST_TRIPLET := $(JDK_ARCH)-linux-$(JDK_LIBC)
 else
-$(error Set JDK_OS to linux or macos)
+$(error Set JDK_OS to linux, macos or windows)
 endif
 
 JDK_VERSION := $(subst +,-,$(patsubst jdk-%,%,$(OPENJDK_TAG)))
@@ -43,15 +50,15 @@ check:
 	@printf '%s\n' "$$OPENJDK_SOURCE_EPOCH" | grep -Eq '^[1-9][0-9]*$$'
 	@printf '%s\n' "$$OPENJDK_SHA256" | grep -Eq '^[0-9a-f]{64}$$'
 
-ifeq ($(JDK_OS),macos)
+ifneq ($(filter macos windows,$(JDK_OS)),)
 build:
-	bash scripts/build-macos.sh "$(BOOT_JDK)" "$(BUILD_JOBS)"
+	bash scripts/build-$(JDK_OS).sh "$(BOOT_JDK)" "$(BUILD_JOBS)"
 
 check-host:
-	bash scripts/build-macos.sh --check-host
+	bash scripts/build-$(JDK_OS).sh --check-host
 
 verify:
-	bash scripts/verify-macos.sh
+	bash scripts/verify-$(JDK_OS).sh
 else
 build:
 	bash scripts/build-linux.sh "$(BOOT_JDK)" "$(BUILD_JOBS)"
@@ -68,6 +75,14 @@ endif
 
 verify:
 	bash scripts/verify-linux.sh "$(BASELINE_CHECK)"
+endif
+
+ifeq ($(JDK_OS),windows)
+.PHONY: verify-bootstrap
+verify-bootstrap:
+ifeq ($(JDK_VERSION),$(WINDOWS_BOOT_VERSION))
+	printf '%s  %s\n' "$$WINDOWS_BOOT_SHA256" "out/dist/$(JDK_ASSET).tar.gz" | sha256sum --check
+endif
 endif
 
 package-name:
