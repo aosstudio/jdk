@@ -87,3 +87,7 @@ endif
 
 package-name:
 	@printf '%s.tar.gz\n' '$(JDK_ASSET)'
+
+.PHONY: nightly-metadata release-metadata
+nightly-metadata release-metadata:
+	bash scripts/release-metadata.sh "$@" "$(JDK_VERSION)"

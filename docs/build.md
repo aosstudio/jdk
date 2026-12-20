@@ -77,7 +77,11 @@ The first Windows build downloads the architecture-matched Boot JDK from the AOS
 
 ## Artifacts
 
-The manual Build workflow has a checkbox for each target. Only `x86_64-linux-gnu` is checked by default. To build only `x86_64-linux-musl`, uncheck GNU and check musl. Checking `all` builds every supported target regardless of the individual checkboxes. Both macOS targets use `xcode-27`. Windows x64 uses `windows-2025` and Windows ARM64 uses `windows-11-arm`. A successful run on `main` publishes the selected archives. You can add another target to an existing versioned release by using the same build revision.
+The manual Build workflow has a checkbox for each target. Only `x86_64-linux-gnu` is checked by default. To build only `x86_64-linux-musl`, uncheck GNU and check musl. Checking `all` builds every supported target regardless of the individual checkboxes. Both macOS targets use `xcode-27`. Windows x64 uses `windows-2025` and Windows ARM64 uses `windows-11-arm`. A successful run on `main` updates the selected Nightly archives.
+
+Run Release on `main` to publish the locked version from Nightly without recompiling. Set `build_revision` to `1` for the first release of each OpenJDK version. For example, `jdk-21.0.13.1+2` produces tag `v21.0.13.1+2-1`. Release requires every [supported target](../ci/targets.json) and checks each archive's runtime version, platform and OpenJDK source metadata before publishing. Build and Release share the same publication queue.
+
+Retry an interrupted initial release from the same commit with the same archives. For an existing release, matching files are skipped and missing targets can be added. Increase the revision to publish changed bytes or source notes.
 
 The build writes `aosstudio-jdk-21.0.13.1-2-<arch>-<platform>.tar.gz` to `out/dist/`. The architecture is `x86_64` or `aarch64`. The platform is `linux-gnu`, `linux-musl`, `macos` or `windows`. Extract the archive for your host and set `JAVA_HOME` to the extracted root. Add its `bin` directory to `PATH` to use the tools from a shell.
 
