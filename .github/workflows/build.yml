@@ -39,10 +39,6 @@ on:
         description: Windows ARM64
         type: boolean
         default: false
-      build_revision:
-        description: AOSStudio build revision for a versioned release. Leave empty for Nightly.
-        type: string
-        default: ''
 
 permissions:
   contents: read
@@ -53,13 +49,9 @@ jobs:
     outputs:
       targets: ${{ steps.select.outputs.targets }}
     steps:
-      - name: Validate release revision
-        if: inputs.build_revision != ''
-        env:
-          BUILD_REVISION: ${{ inputs.build_revision }}
-        run: |
-          [[ "$GITHUB_REF" == 'refs/heads/main' ]]
-          [[ "$BUILD_REVISION" =~ ^[1-9][0-9]*$ ]]
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Select build targets
         id: select
@@ -72,52 +64,7 @@ jobs:
               | select($inputs.all or $inputs[$target] == true)
               | .value + {target: $target}]
             | if length == 0 then error("Select at least one JDK build target") else . end
-          ' <<'JSON'
-          {
-            "x86_64-linux-gnu": {
-              "runner": "ubuntu-26.04",
-              "arch": "x86_64",
-              "libc": "gnu",
-              "image": "docker.io/library/debian:trixie-slim@sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d"
-            },
-            "x86_64-linux-musl": {
-              "runner": "ubuntu-26.04",
-              "arch": "x86_64",
-              "libc": "musl",
-              "image": "docker.io/library/alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf"
-            },
-            "aarch64-linux-gnu": {
-              "runner": "ubuntu-26.04-arm",
-              "arch": "aarch64",
-              "libc": "gnu",
-              "image": "docker.io/library/debian:trixie-20261123-slim@sha256:65d15c0ac2dd6639a130a05ffaf36b9d60697ef8d07125d79aecaaa9871bc97b"
-            },
-            "aarch64-linux-musl": {
-              "runner": "ubuntu-26.04-arm",
-              "arch": "aarch64",
-              "libc": "musl",
-              "image": "docker.io/library/alpine:3.24.4@sha256:1829893486be257df5049ab3b7fc95afbd0fc09d89803cbc580bda1ba5386b29"
-            },
-            "aarch64-macos": {
-              "runner": "xcode-27",
-              "arch": "aarch64"
-            },
-            "x86_64-macos": {
-              "runner": "xcode-27",
-              "arch": "x86_64"
-            },
-            "x86_64-windows": {
-              "runner": "windows-2025",
-              "arch": "x86_64",
-              "windows": true
-            },
-            "aarch64-windows": {
-              "runner": "windows-11-arm",
-              "arch": "aarch64",
-              "windows": true
-            }
-          }
-          JSON
+          ' ci/targets.json
           )
           printf 'targets=%s\n' "$targets" >> "$GITHUB_OUTPUT"
 
@@ -257,6 +204,10 @@ jobs:
     concurrency:
       group: jdk-release
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Download build artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -264,86 +215,14 @@ jobs:
           path: out/dist
           merge-multiple: true
 
-      - name: Read release metadata
+      - name: Verify JDK archives
         id: metadata
-        shell: bash
         env:
           TARGETS: ${{ needs.plan.outputs.targets }}
-        run: |
-          targets=$(jq -r '.[].target' <<< "$TARGETS")
-          assets=()
-          shopt -s nullglob
-          while IFS= read -r target; do
-            matches=(out/dist/aosstudio-jdk-*-"$target".tar.gz)
-            if [[ ${#matches[@]} -ne 1 || ! -s "${matches[0]:-}" ]]; then
-              printf 'Expected one nonempty JDK archive for %s.\n' "$target" >&2
-              exit 1
-            fi
-            assets+=("${matches[0]}")
-          done <<< "$targets"
+        run: make nightly-metadata
 
-          source_fields='^OpenJDK (tag|commit|source|source SHA-256): '
-          build_info=$(tar -xzOf "${assets[0]}" ./aosstudio-build-info.txt)
-          for asset in "${assets[@]:1}"; do
-            other_info=$(tar -xzOf "$asset" ./aosstudio-build-info.txt)
-            diff <(grep -E "$source_fields" <<< "$build_info") \
-              <(grep -E "$source_fields" <<< "$other_info")
-          done
-          source_url=$(sed -n 's/^OpenJDK source: //p' <<< "$build_info")
-          version=$(sed -n 's/^OpenJDK tag: jdk-//p' <<< "$build_info")
-          [[ "$source_url" =~ ^https://codeload\.github\.com/openjdk/jdk21u/tar\.gz/[0-9a-f]{40}$ ]]
-          [[ "$version" =~ ^[0-9]+(\.[0-9]+)*\+[0-9]+$ ]]
-          printf '%s\n' 'assets<<EOF' "${assets[@]}" EOF >> "$GITHUB_OUTPUT"
-          printf 'version=%s\nnotes=[Corresponding OpenJDK source](%s)\n' \
-            "$version" "$source_url" >> "$GITHUB_OUTPUT"
-
-      - name: Publish versioned release
-        if: inputs.build_revision != ''
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          ASSETS: ${{ steps.metadata.outputs.assets }}
-          VERSION: ${{ steps.metadata.outputs.version }}
-          NOTES: ${{ steps.metadata.outputs.notes }}
-          BUILD_REVISION: ${{ inputs.build_revision }}
-        run: |
-          mapfile -t assets <<< "$ASSETS"
-          [[ -n "$ASSETS" ]]
-          tag="v$VERSION-$BUILD_REVISION"
-          release=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
-            --jq ".[] | select(.tag_name == \"$tag\")")
-          if [[ -z "$release" ]]; then
-            existing_sha=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" \
-              --jq ".[] | select(.ref == \"refs/tags/$tag\") | .object.sha")
-            [[ -z "$existing_sha" || "$existing_sha" == "$GITHUB_SHA" ]]
-            gh release create "$tag" "${assets[@]}" --target "$GITHUB_SHA" --title "$tag" --notes "$NOTES"
-            exit
-          fi
-
-          jq --exit-status '(.draft or .prerelease) | not' <<< "$release" > /dev/null
-          jq --raw-output '.body' <<< "$release" | grep -Fx "$NOTES" > /dev/null
-          missing=()
-          for asset in "${assets[@]}"; do
-            existing_digest=$(jq --raw-output --arg name "${asset##*/}" \
-              '.assets[] | select(.name == $name) | .digest // "unavailable"' <<< "$release")
-            if [[ -z "$existing_digest" ]]; then
-              missing+=("$asset")
-              continue
-            fi
-            digest=$(sha256sum < "$asset")
-            if [[ "$existing_digest" != "sha256:${digest%% *}" ]]; then
-              printf 'Published asset %s differs from this build. Use a new build revision.\n' "${asset##*/}" >&2
-              exit 1
-            fi
-          done
-          if [[ ${#missing[@]} -gt 0 ]]; then
-            gh release upload "$tag" "${missing[@]}"
-          fi
-
-      - name: Publish nightly release
-        if: inputs.build_revision == ''
-        uses: aosstudio/build-common/actions/publish-nightly@3e015d16c94893a473fddad3608c92bd9587e8c9
+      - name: Publish Nightly
+        uses: aosstudio/build-common/actions/publish-nightly@d0fc4e88eeca2369bfb763ca95436d5e2121fc2c
         env:
           GH_TOKEN: ${{ github.token }}
         with:
