@@ -53,25 +53,17 @@ download() {
 }
 
 if [[ -z "$boot_jdk" ]]; then
-    if [[ ! $BOOT_JDK_VERSION =~ ^21(\.[0-9]+)*-[0-9]+$ ]]; then
-        printf '%s\n' 'Set BOOT_JDK_VERSION to an AOSStudio JDK 21 archive version.' >&2
-        exit 1
-    fi
-    nightly=https://github.com/aosstudio/jdk/releases/download/latest
-    boot_archive="$work/boot-jdk.tar.gz"
-    boot_asset="aosstudio-jdk-$BOOT_JDK_VERSION-$HOST_TRIPLET.tar.gz"
-    download --output "$boot_archive" "$nightly/$boot_asset"
-    boot_sha256=$(sha256sum < "$boot_archive")
-    boot_sha256=${boot_sha256%% *}
-    boot_jdk="$out/boot-jdk-$boot_sha256"
-    printf 'Boot JDK Nightly asset: %s (SHA-256 %s)\n' "$boot_asset" "$boot_sha256"
+    boot_jdk="$out/boot-jdk-$BOOT_SHA256"
     if [[ ! -d "$boot_jdk" ]]; then
+        boot_archive="$work/boot-jdk.tar.gz"
+        download --output "$boot_archive" "$BOOT_URL"
+        printf '%s  %s\n' "$BOOT_SHA256" "$boot_archive" | sha256sum --check
         mkdir "$work/boot-jdk"
         tar --extract --gzip --file "$boot_archive" --directory "$work/boot-jdk"
         [[ -x "$work/boot-jdk/bin/java" && -x "$work/boot-jdk/bin/javac" ]]
         mv -T "$work/boot-jdk" "$boot_jdk"
+        rm "$boot_archive"
     fi
-    rm "$boot_archive"
 else
     boot_jdk=$(realpath -m "$boot_jdk")
 fi
@@ -122,6 +114,8 @@ jdk_image="$build_dir/images/jdk"
     printf 'Host libc: %s\n' "$host_libc"
     "$boot_jdk/bin/java" -version 2>&1
 } > "$jdk_image/aosstudio-build-info.txt"
+
+PYTHONPATH=build-common/python python3 -B -m build_common.linux_runtime install jdk "$HOST_TRIPLET" "$jdk_image"
 
 tar --create --format=gnu --sort=name --mtime="@$OPENJDK_SOURCE_EPOCH" \
     --numeric-owner --owner=0 --group=0 --directory "$jdk_image" . |

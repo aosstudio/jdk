@@ -1,4 +1,5 @@
 autoconf
+binutils
 build-essential
 ca-certificates
 curl
@@ -12,6 +13,9 @@ libxrandr-dev
 libxrender-dev
 libxt-dev
 libxtst-dev
+patchelf
 pkg-config
+python3
 unzip
+xz-utils
 zip

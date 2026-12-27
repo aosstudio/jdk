@@ -65,19 +65,11 @@ fetch_locked_archive() {
 }
 
 if [[ -z $boot_jdk ]]; then
-    if [[ ! $BOOT_JDK_VERSION =~ ^21(\.[0-9]+)*-[0-9]+$ ]]; then
-        printf '%s\n' 'Set BOOT_JDK_VERSION to an AOSStudio JDK 21 archive version.' >&2
-        exit 1
-    fi
-    boot_asset="aosstudio-jdk-$BOOT_JDK_VERSION-aarch64-macos.tar.gz"
-    boot_archive="$work/boot-jdk.tar.gz"
-    download --output "$boot_archive" "https://github.com/aosstudio/jdk/releases/download/latest/$boot_asset"
-    printf 'Boot JDK Nightly asset: %s\n' "$boot_asset"
-    shasum -a 256 "$boot_archive"
+    boot_archive="$out/boot-jdk-$BOOT_SHA256.tar.gz"
+    fetch_locked_archive "$boot_archive" "$BOOT_SHA256" "$BOOT_URL"
     boot_jdk="$work/boot-jdk"
     mkdir "$boot_jdk"
     gtar -xzf "$boot_archive" -C "$boot_jdk"
-    rm "$boot_archive"
 fi
 if [[ ! -x "$boot_jdk/bin/java" || ! -x "$boot_jdk/bin/javac" ]] ||
         ! xcrun lipo -verify_arch arm64 "$boot_jdk/bin/java"; then

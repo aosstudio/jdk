@@ -4,9 +4,9 @@ AOSStudio JDK builds OpenJDK 21 for Gradle, Kotlin and AOSP build tools. The Lin
 
 ## Supported platforms
 
-- `x86_64-linux-gnu`
+- `x86_64-linux-gnu` (glibc 2.38 or later)
 - `x86_64-linux-musl`
-- `aarch64-linux-gnu`
+- `aarch64-linux-gnu` (glibc 2.38 or later)
 - `aarch64-linux-musl`
 - `aarch64-macos` (macOS 12 or later)
 - `x86_64-macos` (macOS 12 or later)

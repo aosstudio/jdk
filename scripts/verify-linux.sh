@@ -15,20 +15,7 @@ tar --extract --gzip --file "$out/dist/$JDK_ASSET.tar.gz" --directory "$work/jdk
 
 export JAVA_HOME="$work/jdk"
 bin="$JAVA_HOME/bin"
-elf=$(readelf --file-header "$bin/java")
-grep -Eq 'Class:[[:space:]]+ELF64' <<< "$elf"
-if [[ $JDK_ARCH == x86_64 ]]; then
-    grep -Eq 'Machine:.*X86-64' <<< "$elf"
-    interpreter=/lib64/ld-linux-x86-64.so.2
-else
-    grep -Eq 'Machine:[[:space:]]+AArch64$' <<< "$elf"
-    interpreter=/lib/ld-linux-aarch64.so.1
-fi
-if [[ $JDK_LIBC == musl ]]; then
-    interpreter=/lib/ld-musl-$JDK_ARCH.so.1
-fi
-program_headers=$(readelf --program-headers "$bin/java")
-grep -Fq "[Requesting program interpreter: $interpreter]" <<< "$program_headers"
+PYTHONPATH=build-common/python python3 -B -m build_common.linux_runtime verify jdk "$HOST_TRIPLET" "$JAVA_HOME"
 
 test -s "$JAVA_HOME/lib/src.zip"
 test -s "$JAVA_HOME/jmods/java.base.jmod"

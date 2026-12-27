@@ -1,4 +1,5 @@
 include locks/openjdk.mk
+include locks/boot-jdk.mk
 include locks/macos.mk
 include locks/windows.mk
 
@@ -34,13 +35,19 @@ $(error Set JDK_OS to linux, macos or windows)
 endif
 
 JDK_VERSION := $(subst +,-,$(patsubst jdk-%,%,$(OPENJDK_TAG)))
-BOOT_JDK_VERSION ?= $(JDK_VERSION)
+# Both macOS builds run on Apple Silicon.
+BOOT_HOST := $(if $(filter macos,$(JDK_OS)),aarch64-macos,$(HOST_TRIPLET))
+BOOT_ASSET := aosstudio-jdk-$(subst +,-,$(BOOT_VERSION))-$(BOOT_HOST).tar.gz
+BOOT_URL := https://github.com/aosstudio/jdk/releases/download/v$(subst +,%2B,$(BOOT_VERSION))-$(BOOT_REVISION)/$(BOOT_ASSET)
+BOOT_SHA256 := $(BOOT_SHA256_$(BOOT_HOST))
+
 JDK_ASSET := aosstudio-jdk-$(JDK_VERSION)-$(HOST_TRIPLET)
 SOURCE_ARCHIVE := aosstudio-jdk-$(JDK_VERSION)-sources.tar.gz
 BASELINE_CHECK := build-common/scripts/check-x86-64-baseline.sh
 
 export OPENJDK_TAG OPENJDK_COMMIT OPENJDK_SOURCE_EPOCH OPENJDK_SOURCE_URL OPENJDK_SHA256
-export BOOT_JDK_VERSION JDK_ARCH JDK_LIBC HOST_TRIPLET JDK_ASSET SOURCE_ARCHIVE
+export BOOT_URL BOOT_SHA256
+export JDK_ARCH JDK_LIBC HOST_TRIPLET JDK_ASSET SOURCE_ARCHIVE
 
 .PHONY: check build check-host verify package-name
 
@@ -80,8 +87,8 @@ endif
 ifeq ($(JDK_OS),windows)
 .PHONY: verify-bootstrap
 verify-bootstrap:
-ifeq ($(JDK_VERSION),$(WINDOWS_BOOT_VERSION))
-	printf '%s  %s\n' "$$WINDOWS_BOOT_SHA256" "out/dist/$(JDK_ASSET).tar.gz" | sha256sum --check
+ifeq (jdk-$(BOOT_VERSION),$(OPENJDK_TAG))
+	printf '%s  %s\n' "$$BOOT_SHA256" "out/dist/$(JDK_ASSET).tar.gz" | sha256sum --check
 endif
 endif
 
