@@ -17,9 +17,9 @@ make build
 make verify
 ```
 
-The build downloads the Boot JDK for the selected host triplet directly from the AOSStudio Nightly release. `BOOT_JDK_VERSION` selects the archive version and defaults to the locked OpenJDK version. The extracted JDK is cached under `out/` by the downloaded archive's SHA-256. Set `BOOT_JDK` to the path of a compatible OpenJDK 21 installation to use it directly, for example `make build BOOT_JDK=/usr/lib/jvm/java-21-openjdk-amd64`.
+The [Boot JDK lock](../locks/boot-jdk.mk) pins a versioned AOSStudio release and the SHA-256 for each build host. The build checks the downloaded archive before extraction. The extracted JDK is cached under `out/` by the downloaded archive's SHA-256. Set `BOOT_JDK` to the path of a compatible OpenJDK 21 installation to use it directly, for example `make build BOOT_JDK=/usr/lib/jvm/java-21-openjdk-amd64`.
 
-For musl, start from the Alpine image pinned in the Build workflow and install the host packages as root in the container. The build uses the musl Nightly as its Boot JDK. [Pinned image](../.github/workflows/build.yml)
+For musl, start from the Alpine image pinned in the Build workflow and install the host packages as root in the container. The build uses the locked musl Boot JDK. [Pinned image](../.github/workflows/build.yml)
 
 ```sh
 xargs apk add --no-cache < ci/alpine-3.24-packages.txt
@@ -47,7 +47,7 @@ make build JDK_ARCH=x86_64
 make verify JDK_ARCH=x86_64
 ```
 
-Both macOS targets use the AOSStudio `aarch64-macos` Nightly as the Boot JDK by default. `BOOT_JDK_VERSION` selects its archive version. You can also set `BOOT_JDK` to the home directory of a local ARM64 JDK 21. OpenJDK builds the ARM64 Build JDK it needs for cross-compilation. [macOS build lock](../locks/macos.mk)
+Both macOS targets use the locked `aarch64-macos` Boot JDK by default. You can also set `BOOT_JDK` to the home directory of a local ARM64 JDK 21. OpenJDK builds the ARM64 Build JDK it needs for cross-compilation. [macOS build lock](../locks/macos.mk)
 
 Each macOS build uses a clean source and build directory. With the same inputs, compare the SHA-256 digests of the resulting archives from two builds. The build uses the pinned OpenJDK timestamp for generated files and sorted archive entries and omits pre-generated CDS archives and identity-based code signing.
 
@@ -73,7 +73,7 @@ make build
 make verify
 ```
 
-The first Windows build downloads the architecture-matched Boot JDK from the AOSStudio Nightly release and the Microsoft Windows SDK C++ libraries. It checks both archives against their locked SHA-256 digests. Set `BOOT_JDK` to use an existing JDK 21. The Windows builds include the desktop modules. `make verify` checks the PE architecture of launchers and DLLs, including those in the JMODs, and runs the Java tool smoke tests. When the build and Boot JDK versions match, CI also checks the rebuilt archive against the Boot JDK digest before publishing. [Windows dependency locks](../locks/windows.mk)
+The first Windows build downloads the architecture-matched Boot JDK from the locked AOSStudio release and the Microsoft Windows SDK C++ libraries. It checks both archives against their locked SHA-256 digests. Set `BOOT_JDK` to use an existing JDK 21. The Windows builds include the desktop modules. `make verify` checks the PE architecture of launchers and DLLs, including those in the JMODs, and runs the Java tool smoke tests. When the build and Boot JDK versions match, CI also checks the rebuilt archive against the Boot JDK digest before publishing. [Windows dependency locks](../locks/windows.mk)
 
 ## Artifacts
 

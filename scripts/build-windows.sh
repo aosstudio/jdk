@@ -49,11 +49,8 @@ if [[ $JDK_ARCH == aarch64 ]]; then
     sdk_arch=arm64
 fi
 if [[ -z $boot_jdk ]]; then
-    boot_asset="aosstudio-jdk-$WINDOWS_BOOT_VERSION-$HOST_TRIPLET.tar.gz"
-    boot_archive="$out/$boot_asset"
-    fetch_archive "$boot_archive" "$WINDOWS_BOOT_SHA256" \
-        "https://github.com/aosstudio/jdk/releases/download/latest/$boot_asset"
-    printf 'Boot JDK Nightly asset: %s (SHA-256 %s)\n' "$boot_asset" "$WINDOWS_BOOT_SHA256"
+    boot_archive="$out/boot-jdk-$BOOT_SHA256.tar.gz"
+    fetch_archive "$boot_archive" "$BOOT_SHA256" "$BOOT_URL"
     boot_jdk="$work/boot"
     mkdir "$boot_jdk"
     tar -xzf "$boot_archive" -C "$boot_jdk"
