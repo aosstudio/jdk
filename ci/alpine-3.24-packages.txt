@@ -3,6 +3,7 @@ autoconf
 bash
 binutils
 build-base
+bzip2
 ca-certificates
 coreutils
 cups-dev
@@ -19,8 +20,11 @@ libxrender-dev
 libxt-dev
 libxtst-dev
 linux-headers
+patchelf
 pkgconf
+python3
 tar
 unzip
 util-linux-misc
+xz
 zip

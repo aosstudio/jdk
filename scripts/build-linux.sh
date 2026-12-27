@@ -115,6 +115,8 @@ jdk_image="$build_dir/images/jdk"
     "$boot_jdk/bin/java" -version 2>&1
 } > "$jdk_image/aosstudio-build-info.txt"
 
+PYTHONPATH=build-common/python python3 -B -m build_common.linux_runtime install jdk "$HOST_TRIPLET" "$jdk_image"
+
 tar --create --format=gnu --sort=name --mtime="@$OPENJDK_SOURCE_EPOCH" \
     --numeric-owner --owner=0 --group=0 --directory "$jdk_image" . |
     gzip -n > "$work/$JDK_ASSET.tar.gz"
